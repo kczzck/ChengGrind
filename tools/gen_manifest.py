@@ -1,5 +1,6 @@
 import sys
-sys.path.insert(0, '/var/minis/workspace/sq')
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 from axml import build, Node, Attr, NO_IDX, StringPool
 
 ANDROID_NS = 'http://schemas.android.com/apk/res/android'
@@ -69,8 +70,8 @@ nodes = [
     Node('ns', 1, prefix=PREFIX, uri=URI),
     start('manifest', [
         plain_attr('package', PKG),
-        attr('versionCode', 11, 0x10),
-        attr('versionName', '1.0.1'),
+        attr('versionCode', 18, 0x10),
+        attr('versionName', '1.0.8'),
     ]),
     start('uses-sdk', [attr('minSdkVersion', 26, 0x10), attr('targetSdkVersion', 34, 0x10)]),
     end('uses-sdk'),

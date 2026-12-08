@@ -4,3 +4,6 @@
 *.keystore
 build/
 res/resources.arsc
+tools/*.jar
+dist/
+keys/

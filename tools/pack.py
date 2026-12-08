@@ -1,12 +1,14 @@
 import zipfile, struct, zlib, os, sys
 
-BASE = '/var/minis/workspace/newapp'
-OUT = BASE + '/build/app_unsigned.apk'
+# 用法: python3 pack.py [stage目录] [输出apk]
+# stage 目录里应有 AndroidManifest.xml、classes.dex、resources.arsc、assets/、res/
+BASE = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else '.')
+OUT = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else 'app_unsigned.apk')
 
 files = [
-    ('AndroidManifest.xml', BASE + '/build/AndroidManifest.xml', True),
-    ('classes.dex', BASE + '/build/dex/classes.dex', False),
-    ('resources.arsc', BASE + '/res/resources.arsc', True),
+    ('AndroidManifest.xml', BASE + '/AndroidManifest.xml', True),
+    ('classes.dex', BASE + '/classes.dex', False),
+    ('resources.arsc', BASE + '/resources.arsc', True),
 ]
 assets = BASE + '/assets'
 for root, dirs, fs in os.walk(assets):

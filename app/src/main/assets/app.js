@@ -6,6 +6,7 @@ const LEGACY_KEYS = ['shiroha_new_state_v1'];
 const LS_BANKS = 'chenggrind_banks_v1';
 const LEGACY_BANKS = ['shiroha_banks_backup_v1'];
 const FAV_SCOPE = '__fav__';
+const WRONG_SCOPE = '__wrong__'; // 错题复习也是独立的一套作答记录，不动主题库
 const LS_PREV = 'chenggrind_state_prev_v1';
 const LEGACY_PREV = ['shiroha_state_prev_v1']; // 作答记录被清空前的一份快照 // 收藏夹是独立的一套作答状态
 
@@ -337,7 +338,7 @@ function renderStore() {
   const el = $('#me-store');
   if (!el) return;
   const ansTotal = Object.keys(state.answers || {}).reduce((n, k) => n + Object.keys(state.answers[k] || {}).length, 0);
-  el.textContent = `版本 1.0.1 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
+  el.textContent = `版本 1.0.8 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
 }
 
 function renderHome() {
@@ -498,7 +499,7 @@ function renderPractice() {
   const submitted = !!ans;
   const total = session.ids.length;
 
-  if (session.scope === FAV_SCOPE) {
+  if (session.scope) {
     $('#q-index').textContent = `第 ${session.index + 1} / ${session.ids.length} 题`;
   } else {
     const origPos = b.questions.findIndex(x => x.id === q.id) + 1;
@@ -754,18 +755,25 @@ function redoCurrent() {
 
 /* ---------- 整库重练 ---------- */
 function redoBank() {
-  const bid = session ? session.bankId : state.activeBankId;
-  const b = state.banks.find(x => x.id === bid);
+  const scoped = session && session.scope;
+  const bankId = session ? session.bankId : state.activeBankId;
+  const b = state.banks.find(x => x.id === bankId);
   if (!b) return;
-  askConfirm(`确定清空「${b.name}」的全部作答记录？`, () => {
-    state.answers[bid] = {};
-    state.progress[bid] = 0;
+
+  const target = scoped || bankId;
+  const label = scoped === FAV_SCOPE ? '收藏夹里的作答记录'
+    : scoped === WRONG_SCOPE ? '这次的错题复习记录'
+    : `「${b.name}」的全部作答记录`;
+
+  askConfirm(`确定清空${label}？${scoped ? '（主题库的记录不受影响）' : ''}`, () => {
+    state.answers[target] = {};
+    if (!scoped) state.progress[b.id] = 0;
     window._draft = {};
     save();
     closeSheet();
     if (session) { session.index = 0; renderPractice(); }
     renderHome(); renderSetup();
-    toast('整库记录已清空，从头刷');
+    toast(scoped ? '复习记录已清空，主题库记录没动' : '整库记录已清空，从头刷');
   });
 }
 
@@ -777,7 +785,7 @@ function openSheet() {
   const a = answersOf(scopeOf(session));
   let right = 0, wrong = 0;
   session.ids.forEach(id => { if (a[id]) { a[id].correct ? right++ : wrong++; } });
-  const denom = (session.scope === FAV_SCOPE) ? session.ids.length : b.questions.length;
+  const denom = session.scope ? session.ids.length : b.questions.length;
   $('#sheet-stat').textContent = `已提交 ${right + wrong} / ${denom} · 正确 ${right} · 错误 ${wrong}`;
   const grid = $('#sheet-grid'); grid.innerHTML = '';
   let seq = 1;
@@ -785,7 +793,7 @@ function openSheet() {
     const el = document.createElement('button');
     el.className = 'cell';
     const qq = b.questions.find(x => x.id === id);
-    el.textContent = (session.scope === FAV_SCOPE) ? (seq++) : ((qq && qq.number) ? qq.number : (b.questions.indexOf(qq) + 1));
+    el.textContent = session.scope ? (seq++) : ((qq && qq.number) ? qq.number : (b.questions.indexOf(qq) + 1));
     if (i === session.index) el.classList.add('cur');
     else if (a[id]) el.classList.add(a[id].correct ? 'right' : 'wrong');
     el.onclick = () => {
@@ -1509,7 +1517,7 @@ function startWrongReview() {
   const b = bank(); if (!b) return;
   const ids = wrongList(b.id);
   if (!ids.length) { toast('当前题库还没有错题'); return; }
-  session = {bankId: b.id, ids: ids, index: 0, mode: 'wrong'};
+  session = {bankId: b.id, ids: ids, index: 0, mode: 'wrong', scope: WRONG_SCOPE};
   go('practice'); renderPractice(); scrollToCard();
 }
 

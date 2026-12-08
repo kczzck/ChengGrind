@@ -28,7 +28,7 @@ h3.section-title{font-size:17px;margin:22px 0 10px}
 .ring-fill{fill:none;stroke:#5B8CFF;stroke-width:5.5;stroke-linecap:round;
   stroke-dasharray:169.6;stroke-dashoffset:169.6;transition:stroke-dashoffset .45s ease, stroke .3s ease}
 .hero-ring-wrap.done .ring-fill{stroke:#3BC98B}
-.hero-ring-label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:1px;
+.hero-ring-label{position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;gap:1px;
   font-size:14px;color:var(--text);font-weight:700}
 .hero-ring-label span{font-size:11px;color:var(--muted);font-weight:600}
 .bank-line{margin-top:6px}
@@ -98,10 +98,10 @@ textarea{width:100%;min-height:160px;background:#0C1322;border:1px solid var(--l
 .row-item:last-child{border-bottom:0}
 
 /* 答题卡抽屉 */
-.sheet{position:fixed;inset:0;background:rgba(4,8,16,.72);display:flex;
+.sheet{position:fixed;top:0;right:0;bottom:0;left:0;overflow-x:hidden;background:rgba(4,8,16,.72);display:flex;
   align-items:flex-end;justify-content:center;z-index:50;padding:12px 10px 12px}
 .sheet.hidden{display:none}
-.sheet-card{width:100%;max-width:760px;max-height:82vh;overflow:auto;
+.sheet-card{width:100%;max-width:min(760px, calc(100vw - 20px));max-height:82vh;overflow-y:auto;overflow-x:hidden;
   background:#16203A;border:1px solid var(--line);border-radius:26px;padding:20px}
 .sheet-head h2{margin-bottom:4px}
 .legend{display:flex;gap:10px;margin:14px 0}
@@ -109,8 +109,11 @@ textarea{width:100%;min-height:160px;background:#0C1322;border:1px solid var(--l
 .lg.cur{border-color:var(--accent);color:#CFE0FF}
 .lg.right{border-color:#2F6B4A;color:#7CE38B}
 .lg.wrong{border-color:#6B3030;color:#FF9B9B}
-.grid-cells{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:10px}
-.cell{aspect-ratio:1/.82;border-radius:16px;border:1px solid var(--line);background:transparent;
+/* 用 flex + 计算宽度，避免部分内核的 grid gap 计算差异导致格子挤在一起 */
+.grid-cells{display:flex;flex-wrap:wrap;margin-bottom:10px}
+.grid-cells .cell{width:calc((100% - 40px) / 5);margin:0 10px 10px 0}
+.grid-cells .cell:nth-child(5n){margin-right:0}
+.cell{aspect-ratio:1/.68;min-height:44px;min-width:0;border-radius:16px;border:1px solid var(--line);background:transparent;
   color:var(--text);font-size:16px;font-family:inherit}
 .cell.cur{border-color:var(--accent);background:#1D2B48}
 .cell.right{background:#12301F;border-color:#2F6B4A;color:#7CE38B}
@@ -345,3 +348,12 @@ body[data-theme="white"] html,body[data-theme="white"] body{background-color:#F4
 html,body{overflow-x:hidden;width:100%;max-width:100vw}
 #app{overflow-x:clip;max-width:100%}
 .q-card{overflow:hidden}
+
+/* 旧内核兜底（Chromium < 84 不支持 flex gap / < 88 不支持 aspect-ratio） */
+@supports not (gap: 1px) {
+  .btn-row > * + * { margin-left: 12px; }
+  .chip-row > * + * { margin-left: 10px; }
+  .q-tools > * + * { margin-left: 10px; }
+  .theme-swatches > * + * { margin-left: 16px; }
+  .color-swatches > * + * { margin-left: 16px; }
+}

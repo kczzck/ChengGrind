@@ -1,6 +1,7 @@
 """生成最小 resources.arsc（一个 drawable 条目：ic_launcher）"""
 import struct, sys
-sys.path.insert(0, '/var/minis/workspace/sq')
+import os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 from axml import StringPool
 
 

@@ -1,6 +1,6 @@
 # ChengGrind
 
-ChengGrind 是一个纯本地、无联网、无广告的刷题 App（**v1.0.0 发布版**）。界面深色卡片风格，答题逻辑参考主流题库 App：
+ChengGrind 是一个纯本地、无联网、无广告的刷题 App（**v1.0.8**）。界面深色卡片风格，答题逻辑参考主流题库 App：
 **单选/判断点选即判、多选提交判定、可随时「本题重练」/「整库重练」**。
 
 - 包名：`com.minis.chenggrind`（想换自己的，改 `gen_manifest.py` 的 `PKG` 与 `ACT`、以及 `MainActivity.java` 的 package 后重新构建）
@@ -38,7 +38,7 @@ ChengGrind 是一个纯本地、无联网、无广告的刷题 App（**v1.0.0 �
 ## 目录结构
 
 ```
-app/src/main/java/com/minis/shiroha/MainActivity.java   WebView 宿主 + 原生文件存储桥 + 图标自检
+app/src/main/java/com/minis/chenggrind/MainActivity.java  WebView 宿主 + 原生文件存储桥 + 图标自检
 app/src/main/assets/index.html                          界面结构（四个标签页 + 各面板）
 app/src/main/assets/styles.css                          深色主题样式
 app/src/main/assets/app.js                              全部业务逻辑（题库/作答/统计/导入）
@@ -47,40 +47,34 @@ app/src/main/res/drawable/ic_launcher.png               应用图标
 tools/gen_manifest.py                                   生成二进制 AndroidManifest.xml
 tools/gen_res.py                                        生成最小 resources.arsc（只含图标）
 tools/pack.py                                           打包 APK（含 4 字节对齐）
+tools/axml.py                                           手写 AXML / StringPool（无 aapt 依赖）
+tools/Sign.java                                         apksig 签名小工具（v1+v2+v3）
+build.sh                                                一键构建（JDK + python3）
 ```
 
 ## 构建
 
-本项目**不依赖 Android SDK / Gradle**，用 JDK 就能出包（这也是它最初的样子）：
+本项目**不依赖 Android SDK / Gradle**，JDK（8+）+ python3 就能出包：
 
 ```bash
-# 需要的三个 jar（从 maven 自行下载）：
-#   android.jar   Android SDK 平台包（android-30 即可）
-#   r8.jar        com.android.tools:r8:8.3.37
-#   apksig.jar    com.android.tools.build:apksig:8.3.1
-TOOLS=/path/to/tools
+# 1) 准备两个 jar 放进 tools/（不随仓库分发）
+#    android.jar  Android SDK 平台包（android-30 或 34 均可）
+#    r8.jar       https://maven.google.com/com/android/tools/r8/8.3.37/r8-8.3.37.jar
 
-# 1) 编译 + dex
-javac --release 8 -cp $TOOLS/android.jar -d build/cls app/src/main/java/com/minis/shiroha/MainActivity.java
-mkdir -p build/dex
-java -cp $TOOLS/r8.jar com.android.tools.r8.D8 --min-api 26 --lib $TOOLS/android.jar \
-     --output build/dex build/cls/com/minis/shiroha/*.class
+# 2) 构建（未签名包 -> build/app_unsigned.apk）
+sh build.sh
 
-# 2) 清单与资源
-python3 tools/gen_manifest.py build/AndroidManifest.xml
-python3 tools/gen_res.py res/resources.arsc
-
-# 3) 打包
-python3 tools/pack.py          # 输出 build/app_unsigned.apk
-
-# 4) 签名（自己生成 keystore，不要用别人的）
-keytool -genkeypair -keystore ks.p12 -storetype PKCS12 -alias app \
+# 3) 要签名就再加 apksig.jar 和自己的 keystore
+#    apksig.jar   com.android.tools.build:apksig:8.3.1
+keytool -genkeypair -keystore keys/ks.p12 -storetype PKCS12 -alias app \
         -keyalg RSA -keysize 2048 -validity 10000 \
-        -storepass 你的密码 -keypass 你的密码 -dname "CN=Your Name"
-# 用 apksig 的 ApkSigner API 签 v1+v2+v3（见 tools/Sign 示例或 Android 官方文档）
+        -storepass 你的密码 -dname "CN=Your Name"
+KS_PASS=你的密码 KS_ALIAS=app sh build.sh     # -> dist/ChengGrind_vX.Y.Z.apk
 ```
 
-想用 Android Studio 也可以：把 `app/src/main/*` 按标准 Gradle 工程摆好，`assets/`、`res/`、`AndroidManifest.xml`（用 `gen_manifest.py` 里的内容改写成普通 XML 即可）都能直接搬。
+构建流水线：`javac` → `r8/D8` → `gen_manifest.py`（手写 AXML）→ `gen_res.py`（最小 arsc）→ `pack.py`（4 字节对齐打包）→ `Sign.java`（apksig v1+v2+v3）。
+
+想用 Android Studio 也行：把 `app/src/main/*` 按标准 Gradle 工程摆好，`assets/`、`res/`、`AndroidManifest.xml`（按 `gen_manifest.py` 里的内容改写成普通 XML）都能直接搬。
 
 ## 题库格式
 
@@ -116,14 +110,21 @@ B. 选项二
 
 ## 数据与隐私
 
-- 题库：`<app>/files/store_shiroha_banks_backup_v1.json`
-- 作答/统计/设置：`<app>/files/store_shiroha_new_state_v1.json`
+- 题库：`<app>/files/store_chenggrind_banks_v1.json`
+- 作答/统计/设置：`<app>/files/store_chenggrind_state_v1.json`
 - 没有网络权限，不采集、不上传任何数据。
 
 ## 许可
 
 MIT，见 LICENSE。题干内容由使用者自行提供，仓库不附带任何第三方题库。
 ## 发布记录
+
+### v1.0.8
+- 收藏夹与错题复习改为**独立作答作用域**（`__fav__` / `__wrong__`），重练不再清掉主题库记录
+- 答题卡格子改用 flex + `calc((100% - 40px)/5)`，修掉老内核下被裁/挤在一起的问题
+- 本题重练不再整页重启；切题动画去掉纵向重定位（防闪）
+- 记录误清空后可恢复（`*_prev_v1` 备份）
+- 题目/选项颜色、字号、紧凑选项、答题震动、答对自动下一题等外观与手感打磨
 
 ### v1.0.0
 首个发布版。功能：练习（顺序/随机/起点/题型/题量）、答题（单选判断点选即判、多选提交、简答自评）、
