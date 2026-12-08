@@ -35,7 +35,7 @@ let state = {
   progress: {},         // {bankId: index}
   favorites: {},        // {qid:true}
   today: {date:'', count:0},
-  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', theme: 'dark', qColor: 'default', optColor: 'default'},
+  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', sound: true, combo: true, confidence: true, hesitation: true, theme: 'dark', qColor: 'default', optColor: 'default'},
   stats: {}
 };
 
@@ -79,7 +79,8 @@ function save() {
       favorites: state.favorites,
       today: state.today,
       settings: state.settings,
-      stats: state.stats
+      stats: state.stats,
+      recent: (state.recent || []).slice(-60)
     };
     // 记录变少（清空/整库重练）之前留一份快照，方便误操作后恢复
     try {
@@ -210,6 +211,12 @@ async function boot() {
   if (!state.settings.examOrder) state.settings.examOrder = 'shuffle';
   if (state.settings.vibrate === undefined) state.settings.vibrate = true;
   if (!state.settings.vibrateLevel) state.settings.vibrateLevel = state.settings.vibrate === false ? 'off' : 'mid';
+  if (state.settings.sound === undefined) state.settings.sound = true;
+  if (state.settings.combo === undefined) state.settings.combo = true;
+  if (state.settings.confidence === undefined) state.settings.confidence = true;
+  if (state.settings.hesitation === undefined) state.settings.hesitation = true;
+  if (!Array.isArray(state.recent)) state.recent = [];
+  backfillDue();
   if (!state.settings.theme) state.settings.theme = 'dark';
   if (!state.settings.qColor) state.settings.qColor = 'default';
   if (!state.settings.optColor) state.settings.optColor = 'default';
@@ -220,6 +227,7 @@ async function boot() {
   bindSwipe();
   renderAll();
   go('home');
+  maybeNight();
 }
 
 function normalizeBank(b) {
@@ -339,7 +347,7 @@ function renderStore() {
   const el = $('#me-store');
   if (!el) return;
   const ansTotal = Object.keys(state.answers || {}).reduce((n, k) => n + Object.keys(state.answers[k] || {}).length, 0);
-  el.textContent = `版本 1.0.11 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
+  el.textContent = `版本 1.0.28 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
 }
 
 function renderHome() {
@@ -349,12 +357,14 @@ function renderHome() {
   const {wrong, done} = counts(b.id);
   $('#home-bank').textContent = `${b.name} · ${b.questions.length} 题`;
   $('#home-today').textContent = `${state.today.count || 0} 题`;
-  $('#home-wrong').textContent = `${wrong} 题`;
+  const dueN = dueList(b.id).length;
+  $('#home-wrong').textContent = `${dueN} 题`;
   $('#tile-wrong').textContent = wrong;
   $('#tile-fav').textContent = Object.keys(state.favorites).length;
   $('#tile-banks').textContent = state.banks.length;
   $('#tile-done').textContent = done;
   $('#home-sub').textContent = done ? `已答 ${done} 题 · 正确 ${counts(b.id).right} 题` : '继续练习、考试或查看学习记录';
+
 
   // 今日目标环
   const goal = state.settings.dailyGoal || 50;
@@ -556,9 +566,30 @@ function renderPractice() {
   if (warn) {
     const isWarn = wrongTimes >= 2 || (stAll && stAll.n >= 2 && stAll.ok / stAll.n <= 0.5);
     warn.classList.toggle('hidden', !isWarn);
-    if (isWarn) warn.textContent = `易错 · 错过 ${wrongTimes} 次`;
+    if (isWarn) warn.textContent = `易错 ×${wrongTimes}`;
   }
   $('#q-text').textContent = q.number ? `${q.number}. ${q.question}` : q.question;
+  if (session.qStartQid !== q.id || !session.qStart) {
+    session.qStartQid = q.id; session.qStart = Date.now(); session.confSel = null;
+  }
+  const confRow = $('#conf-row');
+  if (confRow) {
+    const showConf = !!state.settings.confidence && !submitted && !isExam;
+    confRow.classList.toggle('hidden', !showConf);
+    if (showConf) {
+      $$('#conf-row .chip').forEach(el => el.classList.toggle('on', session.confSel === el.dataset.conf));
+    }
+  }
+  const causeRow = $('#cause-row');
+  if (causeRow) {
+    const showCause = submitted && ans && !ans.correct && !isExam;
+    causeRow.classList.toggle('hidden', !showCause);
+    if (showCause) {
+      const cs = (stAll && stAll.cause) || {};
+      const last = stAll && stAll.lastCause;
+      $$('#cause-row .cause-chip').forEach(el => el.classList.toggle('on', last === el.dataset.cause));
+    }
+  }
   $('#btn-fav').classList.toggle('on', !!state.favorites[q.id]);
   $('#btn-fav').textContent = state.favorites[q.id] ? '★' : '☆';
 
@@ -605,7 +636,8 @@ function renderPractice() {
   if (submitted) {
     rb.classList.remove('hidden');
     const v = $('#verdict');
-    v.textContent = ans.correct ? '回答正确' : '回答错误';
+    const lucky = ans.correct && stAll && stAll.lastConf === 'unsure';
+    v.textContent = ans.correct ? (lucky ? '回答正确 · 侥幸' : '回答正确') : '回答错误';
     v.className = 'verdict' + (ans.correct ? '' : ' bad');
     $('#answer-line').textContent = '正确答案：' + (q.answer.join('、') || '（无）');
     $('#analysis').textContent = q.analysis || '暂无解析';
@@ -699,8 +731,34 @@ function judge(q, sel, text) {
     correct = A === S;
   }
   a[q.id] = {sel: sel, text: text || '', correct: correct, ts: Date.now()};
+  const spent = session.qStart ? Math.min(600000, Date.now() - session.qStart) : 0;
   recordStat(bid, q.id, correct);
+  const st = state.stats[bid][q.id];
+  if (spent) { st.ms = (st.ms || 0) + spent; st.tn = (st.tn || 0) + 1; }
+  srsUpdate(st, correct);
+  const conf = session.confSel || '';
+  if (correct && conf === 'unsure') {
+    st.iv = 1; st.due = dayStr(1); st.lucky = (st.lucky || 0) + 1;
+  } else if (correct && conf === 'sure') {
+    st.iv = Math.min(60, Math.max(2, Math.round((st.iv || 1) * 3.5)));
+    st.due = dayStr(st.iv);
+  }
+  if (conf) st.lastConf = conf;
+  session.confSel = null;
+  if (spent) {
+    state.recent = state.recent || [];
+    state.recent.push({ms: spent, ok: correct});
+    if (state.recent.length > 60) state.recent.splice(0, state.recent.length - 60);
+  }
+  session.combo = correct ? (session.combo || 0) + 1 : 0;
+  session.qStart = Date.now(); session.qStartQid = q.id;
   buzz(correct ? 'ok' : 'bad');
+  sfx(correct ? 'ok' : 'bad');
+  if (correct && state.settings.combo !== false && [3, 5, 10, 15, 20, 30].indexOf(session.combo) >= 0) {
+    toast(`连对 ${session.combo} 题`);
+    const fill = $('#q-progress-fill');
+    if (fill) { fill.classList.remove('combo'); void fill.offsetWidth; fill.classList.add('combo'); }
+  }
   state.today.count = (state.today.count || 0) + 1;
   if (session.mode === 'ordered' && !session.scope) {
     const b = state.banks.find(x => x.id === bid);
@@ -1150,6 +1208,59 @@ function bindUI() {
   });
   $('#home-start').onclick = () => { go('setup'); };
   $('#home-wrongs').onclick = startWrongReview;
+  const dueBox = $('#home-due-box');
+  if (dueBox) dueBox.onclick = startDueReview;
+  const mapBtn = $('#btn-map');
+  if (mapBtn) mapBtn.onclick = openMap;
+  const homeMapBtn = $('#home-map-btn');
+  if (homeMapBtn) homeMapBtn.onclick = openMap;
+  const mapClose = $('#btn-map-close');
+  if (mapClose) mapClose.onclick = () => $('#map-sheet').classList.add('hidden');
+  const mapGrid = $('#map-grid');
+  if (mapGrid) mapGrid.onclick = e => {
+    const c = e.target.closest('.map-cell');
+    if (c) startAt(+c.dataset.idx);
+  };
+  const meFix = $('#me-fix');
+  if (meFix) meFix.onclick = openFix;
+  const fixPrompt = $('#btn-fix-prompt');
+  if (fixPrompt) fixPrompt.onclick = () => { fallbackCopy(fixPromptText()); };
+  const fixMerge = $('#btn-fix-merge');
+  if (fixMerge) fixMerge.onclick = mergeAnalysis;
+  const fixClose = $('#btn-fix-close');
+  if (fixClose) fixClose.onclick = () => $('#fix-sheet').classList.add('hidden');
+  const nightPop = $('#night-pop');
+  if (nightPop) {
+    const closeNight = () => nightPop.classList.add('hidden');
+    const ns = $('#night-sleep'), nm = $('#night-more');
+    // 睡了：直接退出 App；网页预览里没有原生桥时退化成关闭弹窗
+    if (ns) ns.onclick = () => {
+      try {
+        if (window.NativeUI && window.NativeUI.exitApp) { window.NativeUI.exitApp(); return; }
+      } catch (e) {}
+      nightPop.classList.add('hidden');
+      toast('网页预览里退不出去，装到手机上会退出 App');
+    };
+    if (nm) nm.onclick = closeNight;
+    nightPop.onclick = (e) => { if (e.target === nightPop) closeNight(); };
+  }
+  $$('#conf-row .chip').forEach(el => el.onclick = () => {
+    if (!session || session.confSel === el.dataset.conf) session.confSel = null;
+    else session.confSel = el.dataset.conf;
+    renderPractice();
+  });
+  $$('#cause-row .cause-chip').forEach(el => el.onclick = () => {
+    if (!session) return;
+    const b = state.banks.find(x => x.id === session.bankId);
+    const q = curQ();
+    if (!b || !q) return;
+    const s = state.stats[b.id] && state.stats[b.id][q.id];
+    if (!s) return;
+    s.cause = s.cause || {unknown: 0, misread: 0, guess: 0};
+    s.cause[el.dataset.cause] = (s.cause[el.dataset.cause] || 0) + 1;
+    s.lastCause = el.dataset.cause;
+    save(); renderPractice(); renderStudy();
+  });
 
   $$('[data-mode]').forEach(el => el.onclick = () => { setup.mode = el.dataset.mode; renderSetup(); });
   $$('[data-start]').forEach(el => el.onclick = () => { setup.start = el.dataset.start; renderSetup(); });
@@ -1778,7 +1889,264 @@ function renderHabits() {
   $$('#vibrate-row .chip').forEach(el => el.classList.toggle('on', vibLevel() === el.dataset.vib));
 }
 
-function renderAll() { renderHome(); renderSetup(); renderHabits(); }
+
+/* ---------- 复习节奏（简化 SRS） ---------- */
+function dateStr(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function dayStr(offsetDays) {
+  const d = new Date();
+  d.setDate(d.getDate() + (offsetDays || 0));
+  return dateStr(d);
+}
+/** 答对：间隔按 1 → 3 → 7 → 18 → 45 天递增；答错：今天重新排队 */
+function srsUpdate(st, correct) {
+  if (!correct) { st.iv = 1; st.due = dayStr(0); return; }
+  const prev = st.iv || 1;
+  st.iv = (st.n <= 1) ? 1 : Math.min(60, Math.max(prev + 1, Math.round(prev * 2.5)));
+  st.due = dayStr(st.iv);
+}
+/** 老数据补 due：最后一次作答 + 1 天到期 */
+function backfillDue() {
+  try {
+    Object.keys(state.stats || {}).forEach(bid => {
+      const m = state.stats[bid] || {};
+      Object.keys(m).forEach(qid => {
+        const s = m[qid];
+        if (!s || !s.n || s.due) return;
+        s.iv = 1;
+        s.due = dateStr(new Date((s.ts || Date.now()) + 86400000));
+      });
+    });
+  } catch (e) {}
+}
+
+function dueList(bid) {
+  const b = state.banks.find(x => x.id === bid);
+  if (!b) return [];
+  const st = state.stats[bid] || {}, t = dayStr(0);
+  return b.questions.filter(q => { const s = st[q.id]; return s && s.due && s.due <= t; }).map(q => q.id);
+}
+function startDueReview() {
+  const b = bank(); if (!b) return;
+  const ids = dueList(b.id);
+  if (!ids.length) { toast('今天没有到期的复习题'); return; }
+  session = {bankId: b.id, ids: ids.slice(), index: 0, mode: 'ordered', scope: b.id, combo: 0};
+  go('practice'); renderPractice();
+  toast(`本次复习 ${ids.length} 题`);
+}
+
+/* ---------- 完成度地图 ---------- */
+/** 把题库画成温度格子（首页与弹层共用） */
+function fillMap(grid, b) {
+  const st = state.stats[b.id] || {}, ans = state.answers[b.id] || {};
+  grid.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  const today = new Date(dayStr(0) + 'T00:00:00').getTime();
+  const cnt = {hot: 0, warm: 0, cool: 0, cold: 0, wrong: 0, none: 0};
+  b.questions.forEach((q, i) => {
+    const el = document.createElement('button');
+    const s2 = st[q.id], a = ans[q.id];
+    let cls = 'map-cell';
+    let tip = `第 ${i + 1} 题`;
+    if (s2 && s2.n > 0) {
+      const last = new Date(dayStr(0) + 'T00:00:00');
+      const lastTs = new Date(s2.ts || Date.now());
+      const lastDay = new Date(dateStr(lastTs) + 'T00:00:00').getTime();
+      const age = Math.max(0, (today - lastDay) / 86400000);      // 距上次作答天数
+      const iv = Math.max(1, s2.iv || 3);                         // 它该保温多久
+      const temp = Math.max(0, Math.min(1, 1 - age / iv));        // 1 = 刚答过，0 = 早该复习
+      if (temp > 0.8) { cls += ' t-hot'; cnt.hot++; }
+      else if (temp >= 0.55) { cls += ' t-warm'; cnt.warm++; }
+      else if (temp >= 0.25) { cls += ' t-cool'; cnt.cool++; }
+      else { cls += ' t-cold'; cnt.cold++; }
+      if (a && !a.correct) { cls += ' is-wrong'; cnt.wrong++; }
+      tip = `第 ${i + 1} 题 · ${age < 1 ? '今天做过' : Math.round(age) + ' 天前'} · ${temp >= 0.25 ? '记忆还热' : '该复习了'}`;
+    } else {
+      cnt.none++;
+    }
+    el.className = cls;
+    el.dataset.idx = i;
+    el.title = tip;
+    frag.appendChild(el);
+  });
+  grid.appendChild(frag);
+  return cnt;
+}
+
+function mapSummary(cnt) {
+  return `热 ${cnt.hot} · 温 ${cnt.warm} · 凉 ${cnt.cool} · 该复习 ${cnt.cold} · 未做 ${cnt.none}` +
+    (cnt.wrong ? ` · 答错 ${cnt.wrong}` : '');
+}
+
+function openMap() {
+  const b = bank(); if (!b) return;
+  const cnt = fillMap($('#map-grid'), b);
+  $('#map-sub').textContent = mapSummary(cnt);
+  $('#map-sheet').classList.remove('hidden');
+}
+function startAt(idx) {
+  const b = bank(); if (!b) return;
+  $('#map-sheet').classList.add('hidden');
+  session = {bankId: b.id, ids: b.questions.map(q => q.id), index: Math.max(0, Math.min(idx, b.questions.length - 1)), mode: 'ordered', combo: 0};
+  go('practice'); renderPractice();
+}
+
+/* ---------- 补全解析（AI 闭环） ---------- */
+const FIX_BATCH = 20;
+function missingAnalysis() {
+  const b = bank(); if (!b) return [];
+  return b.questions.filter(q => !q.analysis || !String(q.analysis).trim());
+}
+function openFix() {
+  const miss = missingAnalysis();
+  if (!miss.length) { toast('这个题库的解析是全的'); return; }
+  $('#fix-sub').textContent = `缺解析 ${miss.length} 题 · 从第 ${miss[0].number || 1} 题起，每批 20 题`;
+  $('#fix-input').value = '';
+  $('#fix-sheet').classList.remove('hidden');
+}
+function fixPromptText() {
+  const miss = missingAnalysis().slice(0, FIX_BATCH);
+  const items = miss.map(q => {
+    const opts = (q.options || []).map(o => o.key + '.' + o.text).join(' | ');
+    return `第${q.number || '?'}题（${TYPE_NAME[q.type] || q.type}）：${q.question}` +
+      (opts ? `\n选项：${opts}` : '') +
+      `\n正确答案：${(q.answer || []).join('、') || '见题干'}`;
+  });
+  return `你是题库解析撰写助手。为下面 ${miss.length} 道题各写一段 60–150 字的中文解析：说明正确答案为什么对，必要时点出易错点。\n\n只输出 JSON 数组，不要任何解释、不要 markdown 代码块：\n[{"number":"题号","analysis":"解析正文"}]\n\n题目：\n${items.join('\n\n')}`;
+}
+function mergeAnalysis() {
+  const raw = ($('#fix-input').value || '').trim();
+  if (!raw) { toast('先粘贴 AI 返回的 JSON'); return; }
+  let arr = null;
+  try {
+    const m = raw.match(/\[[\s\S]*\]/);
+    arr = JSON.parse(m ? m[0] : raw);
+  } catch (e) { toast('JSON 解析失败'); return; }
+  if (!Array.isArray(arr)) { toast('需要是数组'); return; }
+  const b = bank(); if (!b) return;
+  const byNum = {}, byQ = {};
+  b.questions.forEach(q => {
+    if (q.number) byNum[String(q.number).trim()] = q;
+    byQ[String(q.question || '').slice(0, 20)] = q;
+  });
+  let n = 0;
+  arr.forEach(it => {
+    if (!it || !it.analysis) return;
+    const key = it.number != null ? String(it.number).trim() : '';
+    const q = (key && byNum[key]) || byQ[String(it.question || '').slice(0, 20)];
+    if (q) { q.analysis = String(it.analysis).trim(); n++; }
+  });
+  if (!n) { toast('没匹配上题目（检查 number 是否与题库一致）'); return; }
+  saveBanks(); save(); renderSetup();
+  $('#fix-sheet').classList.add('hidden');
+  toast(`已补全 ${n} 题解析`);
+}
+
+/* ---------- 音效（Web Audio，无音频文件） ---------- */
+let actx = null;
+function sfx(kind) {
+  if (!state.settings || state.settings.sound === false) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!actx) actx = new AC();
+    if (actx.state === 'suspended') actx.resume();
+    const play = (freq, start, dur, type, gain) => {
+      const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime + start;
+      o.type = type || 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(gain == null ? 0.16 : gain, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(actx.destination);
+      o.start(t0); o.stop(t0 + dur + 0.05);
+    };
+    if (kind === 'ok') { play(880, 0, 0.10, 'sine', 0.15); play(1320, 0.055, 0.13, 'sine', 0.10); }
+    else { play(190, 0, 0.15, 'square', 0.09); play(120, 0.075, 0.20, 'sawtooth', 0.06); }
+  } catch (e) {}
+}
+
+/* ---------- 学习数据汇总 ---------- */
+function renderStudy() {
+  const lineT = $('#study-time'), lineC = $('#study-cause'), lineD = $('#study-due');
+  if (!lineT) return;
+  let ms = 0, cnt = 0;
+  const causes = {unknown: 0, misread: 0, guess: 0};
+  Object.keys(state.stats || {}).forEach(bid => {
+    const m = state.stats[bid] || {};
+    Object.keys(m).forEach(qid => {
+      const s = m[qid]; if (!s) return;
+      if (s.ms && s.tn) { ms += s.ms; cnt += s.tn; }
+      if (s.cause) Object.keys(causes).forEach(k => { causes[k] += s.cause[k] || 0; });
+    });
+  });
+  lineT.textContent = cnt ? `平均每题 ${(ms / cnt / 1000).toFixed(1)} 秒 · 已计时 ${cnt} 次` : '平均每题 —（答几题就有数据）';
+  const total = causes.unknown + causes.misread + causes.guess;
+  lineC.textContent = total
+    ? `错因分布：不会 ${Math.round(causes.unknown / total * 100)}% · 看错题 ${Math.round(causes.misread / total * 100)}% · 蒙的 ${Math.round(causes.guess / total * 100)}%`
+    : '错因分布：— （答错时可选原因）';
+  const b = bank();
+  if (b) {
+    const t = dayStr(0);
+    const st = state.stats[b.id] || {};
+    let todayDue = 0, overdue = 0;
+    b.questions.forEach(q => {
+      const s = st[q.id]; if (!s || !s.due) return;
+      if (s.due <= t) { todayDue++; if (s.due < t) overdue++; }
+    });
+    let lucky = 0;
+    Object.keys(st).forEach(qid => { const s2 = st[qid]; if (s2 && s2.lucky) lucky += s2.lucky; });
+    lineD.textContent = `待复习：今日到期 ${todayDue} 题${overdue ? `（其中逾期 ${overdue} 题）` : ''}` + (lucky ? ` · 侥幸过 ${lucky} 次` : '');
+  }
+  renderHesitation();
+}
+
+/** 最近几十题的耗时曲线 */
+function renderHesitation() {
+  const wrap = $('#study-hes-wrap'), svg = $('#study-hes'), label = $('#study-hes-label');
+  if (!wrap || !svg) return;
+  const on = state.settings.hesitation !== false;
+  const rs = (state.recent || []).slice(-30);
+  wrap.classList.toggle('hidden', !on);
+  if (!on) return;
+  if (rs.length < 3) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  const W = 300, H = 60, pad = 4;
+  const max = Math.max.apply(null, rs.map(r => r.ms)) || 1;
+  const min = Math.min.apply(null, rs.map(r => r.ms));
+  const span = Math.max(1, max - min);
+  const stepX = (W - pad * 2) / Math.max(1, rs.length - 1);
+  const pts = rs.map((r, i) => {
+    const x = pad + i * stepX;
+    const y = H - pad - ((r.ms - min) / span) * (H - pad * 2);
+    return {x: x, y: y, ok: r.ok};
+  });
+  const line = pts.map(p2 => p2.x.toFixed(1) + ',' + p2.y.toFixed(1)).join(' ');
+  const dots = pts.map(p2 => `<circle cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="2" fill="${p2.ok ? '#3BC98B' : '#FF6B6B'}"></circle>`).join('');
+  const avg = rs.reduce((n, r) => n + r.ms, 0) / rs.length;
+  svg.innerHTML = `<polyline points="${line}" fill="none" stroke="#5B8CFF" stroke-width="1.6" stroke-linejoin="round"></polyline>${dots}`;
+  const lastAvg = avg / 1000;
+  label.textContent = `犹豫曲线 · 最近 ${rs.length} 题 · 平均 ${lastAvg.toFixed(1)} 秒 · 慢 ${(max / 1000).toFixed(1)} 秒 / 快 ${(min / 1000).toFixed(1)} 秒`;
+}
+
+function renderAll() { renderHome(); renderSetup(); renderHabits(); renderStudy(); }
+
+/** 23 点后第一次打开，弹一句 */
+function maybeNight() {
+  try {
+    const h = new Date().getHours();
+    if (h < 23 && h >= 5) return;
+    const key = 'chenggrind_night_' + dayStr(0);
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, '1');
+    setTimeout(() => {
+      const pop = $('#night-pop');
+      if (pop) pop.classList.remove('hidden');
+    }, 600);
+  } catch (e) {}
+}
 
 let toastTimer = null;
 function toast(msg) {

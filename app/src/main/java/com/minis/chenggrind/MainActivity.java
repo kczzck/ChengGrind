@@ -177,6 +177,20 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        /** 退出 App（深夜弹窗「睡了」） */
+        @android.webkit.JavascriptInterface
+        public void exitApp() {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        act.finish();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
     }
 
     /** 原生文件存储：WebView 的 localStorage 在部分机型上不可靠 */

@@ -169,7 +169,7 @@ body.compact .opt .k{min-width:18px}
 .score-big{font-size:56px;font-weight:800;color:#7CE38B;text-align:center;margin:10px 0 4px}
 #exam-summary{text-align:center;margin-bottom:8px}
 
-.q-meta{display:flex;gap:8px;align-items:center;margin-top:8px}
+.q-meta{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;row-gap:8px}
 .search-input{width:100%;background:#0C1322;border:1px solid var(--line);border-radius:14px;
   color:var(--text);padding:14px;font-size:16px;font-family:inherit;margin-bottom:10px}
 .result-list{max-height:48vh;overflow:auto;margin:10px 0}
@@ -418,4 +418,66 @@ body[data-theme="red"] .q-progress-fill{background:#57262C}
 body[data-theme="red"] .q-progress-text{color:#F7E9EA}
 body[data-theme="purple"] .q-progress{background:#2A2046;border-color:#9B6BFF}
 body[data-theme="purple"] .q-progress-fill{background:#453070}
-body[data-theme="purple"] .q-progress-text{color:#EDE7F8}
+body[data-theme="purple"] .q-progress-text{color:#EDE7F8}/* ---------- 错因标签 ---------- */
+.cause-row{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.cause-chip{border:1px solid var(--line);background:transparent;color:var(--text);
+  border-radius:999px;padding:6px 13px;font-size:13px;font-family:inherit}
+.cause-chip.on{border-color:var(--accent);background:var(--accent);color:#fff}
+
+/* ---------- 完成度地图 ---------- */
+.map-legend{display:flex;gap:14px;align-items:center;margin:8px 0 10px;flex-wrap:wrap}
+.map-legend span{display:flex;align-items:center;gap:5px}
+.map-legend .lg{width:10px;height:10px;border-radius:3px;background:#22304A;display:inline-block}
+.map-legend .lg.right{background:#2E7D57}
+.map-legend .lg.wrong{background:#7A2E34}
+.map-legend .lg.seen{background:#2F4A78}
+.map-grid{display:grid;grid-template-columns:repeat(auto-fill, minmax(13px, 1fr));gap:3px;
+  max-height:50vh;overflow:auto;padding:2px}
+.map-cell{aspect-ratio:1;border:none;padding:0;border-radius:2px;background:#22304A}
+.map-cell.right{background:#2E7D57}
+.map-cell.wrong{background:#7A2E34}
+.map-cell.seen{background:#2F4A78}
+/* 记忆温度：越冷水越蓝 */
+.map-cell.t-hot{background:#FF8A4C}
+.map-cell.t-warm{background:#F0C24E}
+.map-cell.t-cool{background:#4FB3B8}
+.map-cell.t-cold{background:#3A5C9E}
+.map-cell.is-wrong{box-shadow:inset 0 0 0 1.5px rgba(255,107,107,.85)}
+.map-legend .lg.hot{background:#FF8A4C}
+.map-legend .lg.warm{background:#F0C24E}
+.map-legend .lg.cool{background:#4FB3B8}
+.map-legend .lg.cold{background:#3A5C9E}
+
+/* ---------- 连击脉冲 ---------- */
+@keyframes comboPulse{0%{filter:brightness(1)}45%{filter:brightness(1.9)}100%{filter:brightness(1)}}
+.q-progress-fill.combo{animation:comboPulse .45s ease}
+body[data-theme="white"] .map-cell{background:#DDE4F0}
+body[data-theme="white"] .map-cell.right{background:#7BD3AC}
+body[data-theme="white"] .map-cell.wrong{background:#F0A0A8}
+body[data-theme="white"] .map-cell.seen{background:#A9C1EE}
+/* ---------- 信心下注 ---------- */
+.conf-row{display:flex;align-items:center;gap:8px;margin:10px 0 4px;flex-wrap:wrap}
+.chip.tiny{padding:6px 13px;font-size:13px}
+.conf-row .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* ---------- 犹豫曲线 ---------- */
+#study-hes{width:100%;height:60px;display:block;margin-top:6px;
+  background:#0C1322;border:1px solid var(--line);border-radius:12px}
+body[data-theme="white"] #study-hes{background:#F1F4FA;border-color:#E3E8F2}
+
+/* 首页：完成度地图按钮 */
+
+/* ---------- 深夜弹窗 ---------- */
+.night-mask{position:fixed;left:0;right:0;top:0;bottom:0;background:rgba(6,10,20,.72);
+  backdrop-filter:blur(3px);z-index:200;display:flex;align-items:center;justify-content:center;padding:24px}
+.night-mask.hidden{display:none}
+.night-card{width:100%;max-width:340px;background:linear-gradient(160deg,#1B2740,#141D31);
+  border:1px solid #2C3E63;border-radius:24px;padding:26px 22px 20px;text-align:center;
+  box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.night-moon{font-size:34px;line-height:1;margin-bottom:12px}
+.night-title{font-size:20px;font-weight:800;margin-bottom:12px;letter-spacing:.5px}
+.night-text{font-size:15px;line-height:1.65;color:var(--text)}
+.night-text.dim{color:var(--muted);font-size:14px;margin-top:6px}
+.night-btns{display:flex;gap:10px;margin-top:20px}
+.night-btns .btn{flex:1}
+body[data-theme="white"] .night-card{background:#FFFFFF;border-color:#E3E8F2}

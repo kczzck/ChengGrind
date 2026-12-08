@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>ChengGrind</title>
-<link rel="stylesheet" href="styles.css?v=6.2">
+<link rel="stylesheet" href="styles.css?v=36">
 </head>
 <body>
 <div id="app">
@@ -39,13 +39,14 @@
         <div class="muted small">当前题库</div>
         <div class="bank-name" id="home-bank">—</div>
       </div>
+      <button class="btn ghost small-btn" id="home-map-btn" style="margin-top:10px">🗺 完成度地图</button>
       <div class="stat-row">
         <div class="stat-box">
           <div class="muted small">今日练题</div>
           <div class="stat-num" id="home-today">0 题</div>
         </div>
-        <div class="stat-box">
-          <div class="muted small">待复习</div>
+        <div class="stat-box" id="home-due-box" role="button">
+          <div class="muted small">待复习 <span style="opacity:.6">· 点击开始</span></div>
           <div class="stat-num" id="home-wrong">0 题</div>
         </div>
       </div>
@@ -73,6 +74,7 @@
     <div class="card">
       <div class="setup-bank" id="setup-bank">—</div>
       <button class="btn ghost small-btn" id="btn-bank-switch">切换题库</button>
+      <button class="btn ghost small-btn" id="btn-map">完成度地图</button>
       <div class="muted small" id="setup-bank-sub">选范围后开始</div>
       <div class="setup-progress" id="setup-progress"><i id="setup-progress-fill"></i></div>
       <div class="muted small setup-sub2" id="setup-bank-sub2">累计做过</div>
@@ -155,6 +157,11 @@
         <div class="pill small-pill warn hidden" id="q-warn">易错</div>
       </div>
       <div class="q-text" id="q-text">—</div>
+      <div class="conf-row hidden" id="conf-row">
+        <span class="muted small">有把握吗</span>
+        <button class="chip tiny" data-conf="sure">确定</button>
+        <button class="chip tiny" data-conf="unsure">不确定</button>
+      </div>
       <div class="options" id="q-options"></div>
 
       <div class="btn-row action-row">
@@ -174,6 +181,12 @@
 
       <div id="result-box" class="result hidden">
         <div class="verdict" id="verdict">回答正确</div>
+        <div class="cause-row hidden" id="cause-row">
+          <span class="muted small">错因</span>
+          <button class="cause-chip" data-cause="unknown">不会</button>
+          <button class="cause-chip" data-cause="misread">看错题</button>
+          <button class="cause-chip" data-cause="guess">蒙的</button>
+        </div>
         <div class="answer-line" id="answer-line"></div>
         <div class="analysis-title">解析</div>
         <div class="analysis" id="analysis">暂无解析</div>
@@ -365,13 +378,29 @@ D. 2(C0-C0)
       <div class="chip-row">
         <button class="chip on" data-habit="autoNext">答对自动下一题</button>
         <button class="chip on" data-habit="swipe">左右滑动切题</button>
+        <button class="chip on" data-habit="sound">答题音效</button>
+        <button class="chip on" data-habit="combo">连对激励</button>
+        <button class="chip on" data-habit="confidence">信心下注</button>
+        <button class="chip on" data-habit="hesitation">犹豫曲线</button>
       </div>
+      <div class="muted small" style="margin-top:8px;line-height:1.6">信心下注：答题前可选「确定 / 不确定」。不确定却答对的题算「侥幸」，明天重新出现，不给它排长间隔。<br>犹豫曲线：在「学习数据」里画出最近几十题的答题耗时。答得变慢，往往比正确率下跌更早发生。</div>
       <div class="muted small sub-title">答题震动强度</div>
       <div class="chip-row" id="vibrate-row">
         <button class="chip" data-vib="off">关</button>
         <button class="chip" data-vib="weak">弱</button>
         <button class="chip on" data-vib="mid">中</button>
         <button class="chip" data-vib="strong">强</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">学习数据</h3>
+      <div class="muted small" id="study-time">平均每题 —</div>
+      <div class="muted small" id="study-cause" style="margin-top:6px">错因分布：—</div>
+      <div class="muted small" id="study-due" style="margin-top:6px">待复习：—</div>
+      <div id="study-hes-wrap" class="hidden" style="margin-top:12px">
+        <div class="muted small" id="study-hes-label">犹豫曲线</div>
+        <svg id="study-hes" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
       </div>
     </div>
 
@@ -431,11 +460,12 @@ D. 2(C0-C0)
       <button class="row-item" id="me-restore-prev"><span>恢复上次记录</span><em>误清空时用</em></button>
       <button class="row-item" id="me-guide"><span>导入格式说明</span><em>JSON 怎么写</em></button>
       <button class="row-item" id="me-banks"><span>题库管理</span><em>切换 / 查看</em></button>
+      <button class="row-item" id="me-fix"><span>补全解析（AI）</span><em>导出空解析</em></button>
       <button class="row-item" id="me-restore"><span>恢复内置题库</span><em>2000 题</em></button>
       <button class="row-item" id="me-wipe"><span>清空全部数据</span><em>含题库，谨慎</em></button>
     </div>
     <div class="card">
-      <div class="muted small">ChengGrind · v1.0.16</div>
+      <div class="muted small">ChengGrind · v1.0.28</div>
       <div class="muted small">选完即判 · 随时重练 · 数据只在本机</div>
       <div class="muted small" id="me-store">存储：—</div>
     </div>
@@ -544,6 +574,42 @@ D. 2(C0-C0)
   </div>
 
   <!-- 题库列表 -->
+  <div class="sheet hidden" id="map-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>完成度地图</h2>
+        <div class="muted small" id="map-sub">—</div>
+      </div>
+      <div class="muted small" style="margin:8px 0 2px">记忆温度 · 越冷越该复习</div>
+      <div class="map-legend muted small">
+        <span><i class="lg hot"></i>刚答过</span>
+        <span><i class="lg warm"></i>还热</span>
+        <span><i class="lg cool"></i>渐凉</span>
+        <span><i class="lg cold"></i>该复习</span>
+        <span><i class="lg"></i>没做过</span>
+        <span><i class="lg" style="box-shadow:inset 0 0 0 1.5px rgba(255,107,107,.85)"></i>答错过</span>
+      </div>
+      <div class="map-grid" id="map-grid"></div>
+      <div class="btn-row"><button class="btn ghost" id="btn-map-close">关闭</button></div>
+    </div>
+  </div>
+
+  <div class="sheet hidden" id="fix-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>补全解析</h2>
+        <div class="muted small" id="fix-sub">—</div>
+      </div>
+      <div class="muted small">① 复制提示词粘给 AI；② 把返回的 JSON 粘到下面；③ 点合并（只写解析，不动作答记录）。</div>
+      <div class="btn-row"><button class="btn ghost" id="btn-fix-prompt">复制提示词</button></div>
+      <textarea id="fix-input" class="qe-area" placeholder='[{"number":"12","analysis":"..."}]'></textarea>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-fix-close">关闭</button>
+        <button class="btn primary" id="btn-fix-merge">合并解析</button>
+      </div>
+    </div>
+  </div>
+
   <div class="sheet hidden" id="bank-sheet">
     <div class="sheet-card">
       <div class="sheet-head">
@@ -585,6 +651,18 @@ D. 2(C0-C0)
   </nav>
 </div>
 <script src="banks.js"></script>
-<script src="app.js?v=6.2"></script>
+<div class="night-mask hidden" id="night-pop">
+  <div class="night-card">
+    <div class="night-moon">🌙</div>
+    <div class="night-title">这么晚了还在刷</div>
+    <div class="night-text">给你了给你了，这考试该你考的好啊。</div>
+    <div class="night-text dim">对了，夜间刷题要保护好眼睛哦。</div>
+    <div class="night-btns">
+      <button class="btn ghost" id="night-sleep">睡了</button>
+      <button class="btn primary" id="night-more">再刷两道</button>
+    </div>
+  </div>
+</div>
+<script src="app.js?v=36"></script>
 </body>
 </html>
