@@ -338,7 +338,7 @@ function renderStore() {
   const el = $('#me-store');
   if (!el) return;
   const ansTotal = Object.keys(state.answers || {}).reduce((n, k) => n + Object.keys(state.answers[k] || {}).length, 0);
-  el.textContent = `版本 1.0.9 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
+  el.textContent = `版本 1.0.11 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
 }
 
 function renderHome() {
@@ -1196,6 +1196,22 @@ function bindUI() {
     save(); renderPractice();
   };
   $('#btn-skip').onclick = () => { toast('斩题：已标记'); move(1); };
+  $('#btn-edit-q').onclick = openQEditor;
+  $$('#qedit-type .chip').forEach(c => c.onclick = () => {
+    const vals = qeditOptionValues();
+    qeditType = c.dataset.qtype;
+    renderQEditOptions(vals);
+    syncQEditTypeUI();
+  });
+  $('#qedit-add-opt').onclick = () => {
+    const v = qeditOptionValues(); v.push({text: ''});
+    renderQEditOptions(v);
+  };
+  $('#qedit-save').onclick = saveQEditor;
+  $('#qedit-cancel').onclick = () => { $('#qedit-sheet').classList.add('hidden'); qeditTarget = null; };
+  $$('#qedit-judge-row .chip').forEach(c => c.onclick = () => {
+    $$('#qedit-judge-row .chip').forEach(x => x.classList.toggle('on', x === c));
+  });
 
   $('#btn-import-text').onclick = () => {
     const txt = ($('#import-text').value || '').trim();
@@ -1346,6 +1362,139 @@ function closeRename(ok) {
   if (!$('#bank-sheet').classList.contains('hidden')) openBankSheet();
   if (session) renderPractice();
   toast('已改名为「' + b.name + '」');
+}
+
+/* ---------- 编辑本题 ---------- */
+let qeditTarget = null;   // {bankId, qid}
+let qeditType = 'SINGLE';
+
+function openQEditor() {
+  const q = curQ(); if (!q) { toast('当前没有题目'); return; }
+  const b = state.banks.find(x => x.id === (session ? session.bankId : state.activeBankId));
+  if (!b) return;
+  qeditTarget = {bankId: b.id, qid: q.id};
+  qeditType = (q.type === 'MULTIPLE' || q.type === 'JUDGE' || q.type === 'SHORT') ? q.type : 'SINGLE';
+  $('#qedit-question').value = q.question || '';
+  $('#qedit-analysis').value = q.analysis || '';
+  $('#qedit-answer').value = (q.answer || []).join('、');
+  const jchips = $$('#qedit-judge-row .chip');
+  const jval = (q.answer || [])[0] || '正确';
+  jchips.forEach(c => c.classList.toggle('on', c.dataset.judge === jval));
+  renderQEditOptions(q.options || []);
+  syncQEditTypeUI();
+  $('#qedit-sheet').classList.remove('hidden');
+}
+
+function syncQEditTypeUI() {
+  $$('#qedit-type .chip').forEach(c => c.classList.toggle('on', c.dataset.qtype === qeditType));
+  const showOpts = qeditType !== 'JUDGE' && qeditType !== 'SHORT';
+  $('#qedit-opt-wrap').classList.toggle('hidden', !showOpts);
+  const isJudge = qeditType === 'JUDGE';
+  $('#qedit-judge-row').classList.toggle('hidden', !isJudge);
+  $('#qedit-answer').classList.toggle('hidden', isJudge);
+  $('#qedit-ans-label').textContent = qeditType === 'SHORT' ? '参考答案' : '答案';
+  if (!isJudge) {
+    $('#qedit-answer').placeholder = qeditType === 'SHORT'
+      ? '参考答案，可留空' : '填选项字母，如 A 或 B、C';
+  }
+}
+
+function renderQEditOptions(opts) {
+  const box = $('#qedit-options');
+  if (!box) return;
+  box.innerHTML = '';
+  let arr = (opts || []).map(o => ({text: (typeof o === 'string') ? o : (o.text || '')}));
+  const wantOpts = qeditType === 'SINGLE' || qeditType === 'MULTIPLE';
+  if (wantOpts) {
+    if (!arr.length) arr = [{text:''},{text:''},{text:''},{text:''}];
+    else while (arr.length < 2) arr.push({text:''});
+  }
+  arr.forEach((o, i) => {
+    const row = document.createElement('div');
+    row.className = 'qe-opt';
+    const k = document.createElement('span');
+    k.className = 'qe-key';
+    k.textContent = String.fromCharCode(65 + i);
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.value = o.text; inp.placeholder = '选项内容';
+    inp.autocomplete = 'off';
+    const del = document.createElement('button');
+    del.className = 'qe-del'; del.textContent = '×';
+    del.onclick = () => {
+      const vals = qeditOptionValues();
+      vals.splice(i, 1);
+      renderQEditOptions(vals);
+    };
+    row.appendChild(k); row.appendChild(inp); row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+
+function qeditOptionValues() {
+  return $$('#qedit-options input').map(i => ({text: i.value}));
+}
+
+function saveQEditor() {
+  const t = qeditTarget; if (!t) { $('#qedit-sheet').classList.add('hidden'); return; }
+  const b = state.banks.find(x => x.id === t.bankId);
+  const q = b && b.questions.find(x => x.id === t.qid);
+  if (!q) { $('#qedit-sheet').classList.add('hidden'); qeditTarget = null; return; }
+  const text = ($('#qedit-question').value || '').trim();
+  if (!text) { toast('题干不能为空'); return; }
+
+  let options = [];
+  if (qeditType === 'JUDGE') {
+    options = [{key:'A', text:'正确'}, {key:'B', text:'错误'}];
+  } else if (qeditType !== 'SHORT') {
+    const vals = qeditOptionValues().map(o => o.text.trim()).filter(Boolean);
+    if (vals.length < 2) { toast('至少要有 2 个选项'); return; }
+    options = vals.map((v, i) => ({key: String.fromCharCode(65 + i), text: v}));
+  }
+
+  let answer = [];
+  if (qeditType === 'JUDGE') {
+    const on = $('#qedit-judge-row .chip.on');
+    answer = [on ? on.dataset.judge : '正确'];
+  } else if (qeditType === 'SHORT') {
+    const v = ($('#qedit-answer').value || '').trim();
+    answer = v ? [v] : [];
+  } else {
+    const raw = ($('#qedit-answer').value || '').toUpperCase();
+    const letters = [];
+    for (let i = 0; i < raw.length; i++) {
+      const idx = raw.charCodeAt(i) - 65;
+      if (idx >= 0 && idx < options.length) {
+        const key = String.fromCharCode(65 + idx);
+        if (letters.indexOf(key) < 0) letters.push(key);
+      }
+    }
+    if (!letters.length) { toast('答案请填选项字母，如 A 或 B、C'); return; }
+    if (qeditType === 'SINGLE' && letters.length > 1) { toast('单选题只能有一个答案'); return; }
+    answer = letters.sort();
+  }
+
+  const before = JSON.stringify([q.type, (q.options || []).map(o => o.key + ':' + o.text), (q.answer || []), q.question]);
+  q.type = qeditType;
+  q.question = text;
+  q.options = options;
+  q.answer = answer;
+  q.analysis = ($('#qedit-analysis').value || '').trim();
+  const after = JSON.stringify([q.type, q.options.map(o => o.key + ':' + o.text), q.answer, q.question]);
+
+  // 题干/选项/答案变了，旧作答可能已不成立 → 清掉这道题的作答（历史正确率保留）
+  if (before !== after) {
+    Object.keys(state.answers || {}).forEach(sc => {
+      if (state.answers[sc]) delete state.answers[sc][q.id];
+    });
+    window._draft = {};
+  }
+
+  saveBanks(); save();
+  $('#qedit-sheet').classList.add('hidden');
+  qeditTarget = null;
+  renderPractice(); renderAll();
+  if (!$('#bank-sheet').classList.contains('hidden')) openBankSheet();
+  toast('这道题已保存');
 }
 
 function askConfirm(msg, cb) {

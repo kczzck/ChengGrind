@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>ChengGrind</title>
-<link rel="stylesheet" href="styles.css?v=5.9">
+<link rel="stylesheet" href="styles.css?v=6.2">
 </head>
 <body>
 <div id="app">
@@ -136,6 +136,7 @@
         <h1>练习模式</h1>
       </div>
       <div class="practice-head-right">
+        <button class="pill ghost-pill" id="btn-edit-q">✎ 编辑</button>
         <button class="pill ghost-pill" id="btn-practice-setup">设置</button>
         <div class="pill" id="practice-rate">0%</div>
       </div>
@@ -389,8 +390,7 @@ D. 2(C0-C0)
         <button class="swatch" data-optcolor="purple" aria-label="紫"><i class="dot" style="background:var(--c-purple)">A</i></button>
       </div>
 
-      <div class="muted small" style="margin-top:16px">题目字号</div>
-      <div class="chip-row" id="q-size-row">
+      <div class="muted smallow">
         <button class="chip" data-qsize="small">小</button>
         <button class="chip" data-qsize="standard">标准</button>
         <button class="chip" data-qsize="large">大</button>
@@ -421,7 +421,7 @@ D. 2(C0-C0)
       <button class="row-item" id="me-wipe"><span>清空全部数据</span><em>含题库，谨慎</em></button>
     </div>
     <div class="card">
-      <div class="muted small">ChengGrind · v1.0.9</div>
+      <div class="muted small">ChengGrind · v1.0.11</div>
       <div class="muted small">选完即判 · 随时重练 · 数据只在本机</div>
       <div class="muted small" id="me-store">存储：—</div>
     </div>
@@ -482,6 +482,41 @@ D. 2(C0-C0)
     </div>
   </div>
 
+  <!-- 编辑本题 -->
+  <div class="sheet hidden" id="qedit-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>编辑本题</h2>
+        <div class="muted small">只改这一道题，题库和作答记录都保留</div>
+      </div>
+      <div class="chip-row" id="qedit-type">
+        <button class="chip" data-qtype="SINGLE">单选</button>
+        <button class="chip" data-qtype="MULTIPLE">多选</button>
+        <button class="chip" data-qtype="JUDGE">判断</button>
+        <button class="chip" data-qtype="SHORT">简答</button>
+      </div>
+      <div class="qe-label">题干</div>
+      <textarea id="qedit-question" class="qe-area" placeholder="题目内容"></textarea>
+      <div id="qedit-opt-wrap">
+        <div class="qe-label">选项</div>
+        <div id="qedit-options"></div>
+        <button class="btn ghost qe-add" id="qedit-add-opt">＋ 添加选项</button>
+      </div>
+      <div class="qe-label" id="qedit-ans-label">答案</div>
+      <input id="qedit-answer" class="rename-input" placeholder="填选项字母，如 A 或 B、C" autocomplete="off" />
+      <div class="chip-row hidden" id="qedit-judge-row">
+        <button class="chip" data-judge="正确">正确</button>
+        <button class="chip" data-judge="错误">错误</button>
+      </div>
+      <div class="qe-label">解析</div>
+      <textarea id="qedit-analysis" class="qe-area qe-short" placeholder="可留空"></textarea>
+      <div class="btn-row">
+        <button class="btn ghost" id="qedit-cancel">取消</button>
+        <button class="btn primary" id="qedit-save">保存</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 重命名题库 -->
   <div class="sheet hidden" id="rename-sheet">
     <div class="sheet-card confirm-card">
@@ -536,6 +571,6 @@ D. 2(C0-C0)
   </nav>
 </div>
 <script src="banks.js"></script>
-<script src="app.js?v=5.9"></script>
+<script src="app.js?v=6.2"></script>
 </body>
 </html>
