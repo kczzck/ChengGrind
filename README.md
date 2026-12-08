@@ -12,10 +12,13 @@
 > 本仓库只提供**无题库版**（空库），首次打开后从「导入」页自行导入题库 —— 不夹带任何第三方题库内容。
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="23%" alt="首页：今日练题、错题、收藏、学习记录" />
-  <img src="docs/screenshots/quiz.png" width="23%" alt="答题：点选即判，答后显示答案与解析" />
-  <img src="docs/screenshots/sheet.png" width="23%" alt="答题卡：对错一目了然，可跳题" />
-  <img src="docs/screenshots/settings.png" width="23%" alt="设置：六套主题、题目与选项颜色、字号" />
+  <img src="docs/screenshots/home.png" width="31%" alt="首页：今日练题、错题、收藏、学习记录" />
+  <img src="docs/screenshots/quiz.png" width="31%" alt="答题：点选即判，答后显示答案与解析" />
+  <img src="docs/screenshots/sheet.png" width="31%" alt="答题卡：对错一目了然，可跳题" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="31%" alt="设置：六套主题、题目与选项颜色、字号" />
+  <img src="docs/screenshots/settings2.png" width="31%" alt="设置下半：导出题库、恢复上次记录、清空数据" />
 </p>
 
 界面深色卡片风格，答题逻辑参考主流题库 App：**单选/判断点选即判、多选提交判定、可随时「本题重练」/「整库重练」**。
