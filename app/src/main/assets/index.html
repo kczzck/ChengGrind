@@ -329,7 +329,7 @@ D. 2(C0-C0)
     <div class="card">
       <h3 class="section-title">粘贴题库</h3>
       <p class="muted small">JSON 直接导入；也可以直接粘「1.题干 A.xx B.xx 答案：B 解析：…」这种纯文本，自动识别后再确认。</p>
-      <p class="muted small">支持 Shiroha Quiz 的格式：题目数组、单个题库对象，或多题库 {"banks":[...]}。字段：number / type / question / options / answer / analysis。</p>
+      <p class="muted small">支持常见刷题 App 的 JSON 题库格式：题目数组、单个题库对象，或多题库 {"banks":[...]}。字段：number / type / question / options / answer / analysis。</p>
       <textarea id="import-text" placeholder='[{"number":"1","type":"SINGLE","question":"题干","options":[{"key":"A","text":"选项A"}],"answer":["A"],"analysis":"解析"}]'></textarea>
       <div class="btn-row">
         <button class="btn primary" id="btn-import-text">导入文本</button>
@@ -420,7 +420,7 @@ D. 2(C0-C0)
       <button class="row-item" id="me-wipe"><span>清空全部数据</span><em>含题库，谨慎</em></button>
     </div>
     <div class="card">
-      <div class="muted small">ChengGrind · v1.0.0</div>
+      <div class="muted small">ChengGrind · v1.0.1</div>
       <div class="muted small">选完即判 · 随时重练 · 数据只在本机</div>
       <div class="muted small" id="me-store">存储：—</div>
     </div>

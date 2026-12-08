@@ -76,7 +76,7 @@ keytool -genkeypair -keystore ks.p12 -storetype PKCS12 -alias app \
 
 导入页支持两种输入：
 
-1. **JSON**（Shiroha Quiz 格式）
+1. **JSON**（常见刷题 App 通用的题目结构）
 
 ```json
 [

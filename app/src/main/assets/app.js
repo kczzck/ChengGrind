@@ -1,10 +1,13 @@
-/* Shiroha 刷题 · 自建版
+/* ChengGrind · 本地离线刷题 App
  * 答题逻辑：单选/判断点选即判；多选/简答手动提交；本题重练/整库重练当场生效。
  */
-const LS_KEY = 'shiroha_new_state_v1';
-const LS_BANKS = 'shiroha_banks_backup_v1';
+const LS_KEY = 'chenggrind_state_v1';
+const LEGACY_KEYS = ['shiroha_new_state_v1'];
+const LS_BANKS = 'chenggrind_banks_v1';
+const LEGACY_BANKS = ['shiroha_banks_backup_v1'];
 const FAV_SCOPE = '__fav__';
-const LS_PREV = 'shiroha_state_prev_v1'; // 作答记录被清空前的一份快照 // 收藏夹是独立的一套作答状态
+const LS_PREV = 'chenggrind_state_prev_v1';
+const LEGACY_PREV = ['shiroha_state_prev_v1']; // 作答记录被清空前的一份快照 // 收藏夹是独立的一套作答状态
 
 /** 存储抽象：优先走原生文件（WebView localStorage 在部分机型不可靠） */
 const Store = {
@@ -127,7 +130,31 @@ function ensureBanks() {
   }
   return false;
 }
+function migrateLegacyKeys() {
+  try {
+    if (!Store.get(LS_KEY)) {
+      for (const k of LEGACY_KEYS) {
+        const v = Store.get(k);
+        if (v) { Store.set(LS_KEY, v); break; }
+      }
+    }
+    if (!Store.get(LS_BANKS)) {
+      for (const k of LEGACY_BANKS) {
+        const v = Store.get(k);
+        if (v) { Store.set(LS_BANKS, v); break; }
+      }
+    }
+    if (!Store.get(LS_PREV)) {
+      for (const k of LEGACY_PREV) {
+        const v = Store.get(k);
+        if (v) { Store.set(LS_PREV, v); break; }
+      }
+    }
+  } catch (e) {}
+}
+
 function load() {
+  migrateLegacyKeys();
   // 迁移旧版：旧版把 banks 整包写在 LS_KEY 里
   try {
     const rawOld = Store.get(LS_KEY);
@@ -310,7 +337,7 @@ function renderStore() {
   const el = $('#me-store');
   if (!el) return;
   const ansTotal = Object.keys(state.answers || {}).reduce((n, k) => n + Object.keys(state.answers[k] || {}).length, 0);
-  el.textContent = `版本 1.0.0 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
+  el.textContent = `版本 1.0.1 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
 }
 
 function renderHome() {

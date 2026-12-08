@@ -113,9 +113,9 @@ public class MainActivity extends Activity {
                             new java.io.File(getFilesDir(), "icon_check.png"));
                     bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
                     out.close();
-                    android.util.Log.i("ShirohaMod", "icon ok " + w + "x" + h + " cls=" + d.getClass().getName());
+                    android.util.Log.i("ChengGrind", "icon ok " + w + "x" + h + " cls=" + d.getClass().getName());
                 } catch (Throwable t) {
-                    android.util.Log.i("ShirohaMod", "icon fail: " + t);
+                    android.util.Log.i("ChengGrind", "icon fail: " + t);
                 }
             }
         }).start();
