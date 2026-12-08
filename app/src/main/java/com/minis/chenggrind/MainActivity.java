@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
             web.clearCache(true);
         } catch (Throwable ignored) {
         }
-        web.loadUrl("file:///android_asset/index.html?v=1.0.0");
+        web.loadUrl("file:///android_asset/index.html?v=1.0.9");
         probeIcon();
         setContentView(web, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

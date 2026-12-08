@@ -132,13 +132,19 @@ textarea{width:100%;min-height:160px;background:#0C1322;border:1px solid var(--l
   background:transparent;border:1px solid var(--line);border-radius:16px;color:var(--text);
   font-family:inherit;padding:16px;margin-bottom:10px;font-size:17px;text-align:left}
 .bank-item.on{border-color:var(--accent);background:#1D2B48}
-.bank-item em{font-style:normal;color:var(--muted);font-size:13px}
+.bank-item em{font-style:normal;color:var(--muted);font-size:13px;white-space:nowrap}
+.bank-item .bank-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:8px}
 
 .confirm-card{padding:24px 20px}
 .confirm-text{font-size:19px;line-height:1.5;margin-bottom:6px}
 
 .bank-del{background:#331A1E;border:1px solid #6B3030;color:#FF9B9B;border-radius:12px;
   padding:8px 12px;font-size:13px;font-family:inherit;margin-left:10px}
+.bank-edit{background:var(--card2);border:1px solid var(--line);color:var(--text);border-radius:12px;
+  padding:8px 12px;font-size:13px;font-family:inherit;margin-left:10px}
+.rename-input{width:100%;margin-top:8px;padding:13px 14px;border-radius:14px;border:1px solid var(--line);
+  background:var(--card2);color:var(--text);font-size:17px;font-family:inherit;outline:none}
+.rename-input:focus{border-color:var(--accent)}
 
 /* 紧凑选项 */
 body.compact .opt{padding:9px 12px;margin-bottom:6px;border-radius:12px;gap:8px}
@@ -176,6 +182,7 @@ code{background:#0B1220;border-radius:6px;padding:1px 5px;font-size:13px}
 
 /* 确认框必须盖在答题卡/题库面板之上（同 z-index 时按 DOM 顺序，会被后插入的面板压住） */
 #confirm-sheet{z-index:120}
+#rename-sheet{z-index:130}
 #preview-sheet{z-index:110}
 
 /* ================= 主题 ================= */
@@ -196,7 +203,8 @@ body[data-theme="white"] .tab.on,body[data-theme="white"] .tab.on span{color:#2F
 body[data-theme="white"] .sheet-card{background:#FFFFFF;border-color:#E3E8F2}
 body[data-theme="white"] .cell,body[data-theme="white"] .opt,body[data-theme="white"] .bank-item,body[data-theme="white"] .row-item{border-color:#E3E8F2;color:#101828}
 body[data-theme="white"] .row-item{background:transparent}
-body[data-theme="white"] .code-box,body[data-theme="white"] textarea,body[data-theme="white"] .search-input,body[data-theme="white"] .result-item{background:#F1F4FA;border-color:#E3E8F2;color:#101828}
+body[data-theme="white"] .bank-edit{background:#F1F4FA;border-color:#E3E8F2;color:#101828}
+body[data-theme="white"] .code-box,body[data-theme="white"] textarea,body[data-theme="white"] .search-input,body[data-theme="white"] .result-item,body[data-theme="white"] .rename-input{background:#F1F4FA;border-color:#E3E8F2;color:#101828}
 body[data-theme="white"] .stat-box{border-color:#E3E8F2}
 body[data-theme="white"] .ring-track{stroke:#E3E8F2}
 body[data-theme="white"] .ring-fill{stroke:#2F6BFF}

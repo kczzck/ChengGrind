@@ -338,7 +338,7 @@ function renderStore() {
   const el = $('#me-store');
   if (!el) return;
   const ansTotal = Object.keys(state.answers || {}).reduce((n, k) => n + Object.keys(state.answers[k] || {}).length, 0);
-  el.textContent = `版本 1.0.8 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
+  el.textContent = `版本 1.0.9 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
 }
 
 function renderHome() {
@@ -1224,6 +1224,17 @@ function bindUI() {
       location.reload();
     });
   };
+  const meRename = $('#me-rename-bank');
+  if (meRename) meRename.onclick = () => {
+    const b = bank(); if (b) askRename(b);
+  };
+  $('#rename-no').onclick = () => closeRename(false);
+  $('#rename-yes').onclick = () => closeRename(true);
+  const renameInput = $('#rename-input');
+  if (renameInput) renameInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); closeRename(true); }
+    if (e.key === 'Escape') { e.preventDefault(); closeRename(false); }
+  });
   const meDel = $('#me-delete-bank');
   if (meDel) meDel.onclick = () => {
     const b = bank(); if (!b) return;
@@ -1305,6 +1316,36 @@ function deleteBank(bid) {
   renderAll();
   go('home');
   toast(`已删除「${b.name}」，剩 ${state.banks.length} 个题库`);
+}
+
+let renameTarget = null;
+
+/** 打开重命名弹层 */
+function askRename(b) {
+  if (!b) return;
+  renameTarget = b;
+  $('#rename-title').textContent = `重命名题库（${b.questions.length} 题）`;
+  const inp = $('#rename-input');
+  inp.value = b.name || '';
+  $('#rename-sheet').classList.remove('hidden');
+  setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 80);
+}
+
+/** 提交/取消重命名；ok=true 时保存 */
+function closeRename(ok) {
+  const b = renameTarget;
+  const inp = $('#rename-input');
+  const raw = (inp.value || '').replace(/\s+/g, ' ').trim();
+  if (!ok || !b) { $('#rename-sheet').classList.add('hidden'); renameTarget = null; return; }
+  if (!raw) { toast('名字不能为空'); return; }   // 保持弹层与目标，等用户重填
+  $('#rename-sheet').classList.add('hidden');
+  renameTarget = null;
+  if (raw === b.name) return;
+  b.name = raw.slice(0, 40);
+  saveBanks(); save(); renderAll();
+  if (!$('#bank-sheet').classList.contains('hidden')) openBankSheet();
+  if (session) renderPractice();
+  toast('已改名为「' + b.name + '」');
 }
 
 function askConfirm(msg, cb) {
@@ -1446,7 +1487,7 @@ function openBankSheet() {
   state.banks.forEach(b => {
     const el = document.createElement('button');
     el.className = 'bank-item' + (b.id === state.activeBankId ? ' on' : '');
-    el.innerHTML = `<span>${b.name}</span><em>${b.questions.length} 题${b.id === state.activeBankId ? ' · 当前' : ''}</em>`;
+    el.innerHTML = `<span class="bank-name">${b.name}</span><em>${b.questions.length} 题${b.id === state.activeBankId ? ' · 当前' : ''}</em>`;
     el.onclick = () => {
       state.activeBankId = b.id;
       save();
@@ -1461,6 +1502,14 @@ function openBankSheet() {
       ev.stopPropagation();
       askConfirm(`删除题库「${b.name}」（${b.questions.length} 题）？`, () => deleteBank(b.id));
     };
+    const ren = document.createElement('button');
+    ren.className = 'bank-edit';
+    ren.textContent = '改名';
+    ren.onclick = (ev) => {
+      ev.stopPropagation();
+      askRename(b);
+    };
+    el.appendChild(ren);
     el.appendChild(del);
     list.appendChild(el);
   });

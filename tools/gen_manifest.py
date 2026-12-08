@@ -70,8 +70,8 @@ nodes = [
     Node('ns', 1, prefix=PREFIX, uri=URI),
     start('manifest', [
         plain_attr('package', PKG),
-        attr('versionCode', 18, 0x10),
-        attr('versionName', '1.0.8'),
+        attr('versionCode', 19, 0x10),
+        attr('versionName', '1.0.9'),
     ]),
     start('uses-sdk', [attr('minSdkVersion', 26, 0x10), attr('targetSdkVersion', 34, 0x10)]),
     end('uses-sdk'),
