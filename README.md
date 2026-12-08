@@ -19,6 +19,7 @@
 <p align="center">
   <img src="docs/screenshots/settings.png" width="31%" alt="设置：六套主题、题目与选项颜色、字号" />
   <img src="docs/screenshots/settings2.png" width="31%" alt="设置下半：导出题库、恢复上次记录、清空数据" />
+  <img src="docs/screenshots/import.png" width="31%" alt="导入：粘 JSON 或纯文本，自动识别后确认" />
 </p>
 
 界面深色卡片风格，答题逻辑参考主流题库 App：**单选/判断点选即判、多选提交判定、可随时「本题重练」/「整库重练」**。
