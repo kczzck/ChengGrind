@@ -35,7 +35,7 @@ let state = {
   progress: {},         // {bankId: index}
   favorites: {},        // {qid:true}
   today: {date:'', count:0},
-  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, theme: 'dark', qColor: 'default', optColor: 'default'},
+  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', theme: 'dark', qColor: 'default', optColor: 'default'},
   stats: {}
 };
 
@@ -209,6 +209,7 @@ async function boot() {
   if (!state.settings.examCount) state.settings.examCount = '20';
   if (!state.settings.examOrder) state.settings.examOrder = 'shuffle';
   if (state.settings.vibrate === undefined) state.settings.vibrate = true;
+  if (!state.settings.vibrateLevel) state.settings.vibrateLevel = state.settings.vibrate === false ? 'off' : 'mid';
   if (!state.settings.theme) state.settings.theme = 'dark';
   if (!state.settings.qColor) state.settings.qColor = 'default';
   if (!state.settings.optColor) state.settings.optColor = 'default';
@@ -369,10 +370,35 @@ function renderHome() {
 
 /* ---------- 练习设置 ---------- */
 let setup = {mode:'ordered', start:'resume', count:'all', types:{}};
+/** 题库整体完成度：以作答记录为准 */
+function bankPct(b) {
+  const total = (b && b.questions || []).length;
+  if (!total) return {done: 0, total: 0, pct: 0};
+  const c = counts(b.id);
+  return {done: c.done, total, pct: Math.round(c.done / total * 100)};
+}
+
+/** 累计做过：以 stats 为准，整库重练不会清零 */
+function bankAllTimePct(b) {
+  const total = (b && b.questions || []).length;
+  const st = (state.stats && state.stats[b.id]) || {};
+  let done = 0;
+  (b.questions || []).forEach(q => { const s = st[q.id]; if (s && s.n > 0) done++; });
+  return {done, total, pct: total ? Math.round(done / total * 100) : 0};
+}
+
 function renderSetup() {
   const b = bank(); if (!b) return;
   $('#setup-bank').textContent = b.name;
-  $('#setup-bank-sub').textContent = `${b.questions.length} 题 · 选范围后开始`;
+  const pg = bankPct(b);
+  $('#setup-bank-sub').textContent = `${pg.total} 题 · 本轮已做 ${pg.done} 题 · ${pg.pct}%`;
+  const pgFill = $('#setup-progress-fill');
+  if (pgFill) pgFill.style.width = pg.pct + '%';
+  const all = bankAllTimePct(b);
+  const sub2 = $('#setup-bank-sub2');
+  if (sub2) sub2.textContent = `累计做过 ${all.done} 题 · ${all.pct}% · 重练不清零`;
+  const pgFill2 = $('#setup-progress2-fill');
+  if (pgFill2) pgFill2.style.width = all.pct + '%';
   const types = {};
   b.questions.forEach(q => types[q.type] = (types[q.type] || 0) + 1);
   if (!Object.keys(setup.types).length) Object.keys(types).forEach(t => setup.types[t] = true);
@@ -386,7 +412,6 @@ function renderSetup() {
   $$('[data-mode]').forEach(el => el.classList.toggle('primary', el.dataset.mode === setup.mode));
   $$('[data-mode]').forEach(el => el.classList.toggle('ghost', el.dataset.mode !== setup.mode));
   $$('#count-row .chip').forEach(el => el.classList.toggle('on', el.dataset.count === setup.count));
-  $$('#habit-row .chip').forEach(el => el.classList.toggle('on', !!state.settings[el.dataset.habit]));
   $$('#exam-count-row .chip').forEach(el => el.classList.toggle('on', (state.settings.examCount || '20') === el.dataset.examcount));
   $$('#exam-order-row .chip').forEach(el => el.classList.toggle('on', (state.settings.examOrder || 'shuffle') === el.dataset.examorder));
   const startIdx = setup.start === 'zero' ? 0 : (state.progress[b.id] || 0);
@@ -480,6 +505,17 @@ function curQ() {
   const id = session.ids[session.index];
   return b.questions.find(q => q.id === id) || null;
 }
+/** 题目进度条：数字写在填充条上 */
+function setQProgress(cur, total) {
+  const fill = $('#q-progress-fill');
+  const text = $('#q-progress-text');
+  if (text) text.textContent = `${cur} / ${total}`;
+  if (fill) {
+    const pct = total > 0 ? Math.max(0, Math.min(100, (cur / total) * 100)) : 0;
+    fill.style.width = pct + '%';
+  }
+}
+
 function renderPractice() {
   let q = curQ();
   if (!q && session) {
@@ -500,10 +536,10 @@ function renderPractice() {
   const total = session.ids.length;
 
   if (session.scope) {
-    $('#q-index').textContent = `第 ${session.index + 1} / ${session.ids.length} 题`;
+    setQProgress(session.index + 1, session.ids.length);
   } else {
     const origPos = b.questions.findIndex(x => x.id === q.id) + 1;
-    $('#q-index').textContent = `第 ${origPos} / ${b.questions.length} 题`;
+    setQProgress(origPos, b.questions.length);
   }
   state.lastPos = {bankId: session.bankId, qid: q.id};
   state.settings.lastMode = session.mode || 'ordered';
@@ -625,12 +661,21 @@ function submitCurrent() {
 }
 
 function buzz(kind) {
-  if (!state.settings || state.settings.vibrate === false) return;
+  const lvl = vibLevel();
+  if (lvl === 'off') return;
   try {
     if (!navigator.vibrate) return;
-    if (kind === 'ok') navigator.vibrate(12);
-    else navigator.vibrate([10, 45, 10]);
+    const ms = lvl === 'strong' ? 34 : lvl === 'weak' ? 8 : 18;
+    if (kind === 'ok') navigator.vibrate(ms);
+    else navigator.vibrate(lvl === 'strong' ? [0, ms, 55, ms] : [0, ms, 45, ms]);
   } catch (e) {}
+}
+
+/** 震动档位：off / weak / mid / strong（兼容老的 settings.vibrate 布尔值） */
+function vibLevel() {
+  const s = state.settings || {};
+  if (s.vibrateLevel) return s.vibrateLevel;
+  return s.vibrate === false ? 'off' : 'mid';
 }
 
 function recordStat(bid, qid, ok) {
@@ -1131,12 +1176,21 @@ function bindUI() {
   $$('#opt-compact-row .chip').forEach(el => el.onclick = () => {
     state.settings.compact = el.dataset.compact === '1'; save(); applyAppearance(); renderAppearance();
   });
-  $$('#habit-row .chip').forEach(el => el.onclick = () => {
+  $$('[data-habit]').forEach(el => el.onclick = () => {
     const k = el.dataset.habit;
     state.settings[k] = !state.settings[k];
     save();
-    renderSetup();
+    renderHabits();
     toast(state.settings[k] ? '已开启' : '已关闭');
+  });
+  $$('#vibrate-row .chip').forEach(el => el.onclick = () => {
+    const lv = el.dataset.vib;
+    state.settings.vibrateLevel = lv;
+    state.settings.vibrate = lv !== 'off';
+    save();
+    renderHabits();
+    buzz('ok');
+    toast(lv === 'off' ? '已关闭震动' : (lv === 'weak' ? '震动：弱' : lv === 'strong' ? '震动：强' : '震动：中'));
   });
   $('#start-practice').onclick = () => startPractice(setup.mode);
   $('#start-exam').onclick = () => startExam();
@@ -1636,7 +1690,7 @@ function openBankSheet() {
   state.banks.forEach(b => {
     const el = document.createElement('button');
     el.className = 'bank-item' + (b.id === state.activeBankId ? ' on' : '');
-    el.innerHTML = `<span class="bank-name">${b.name}</span><em>${b.questions.length} 题${b.id === state.activeBankId ? ' · 当前' : ''}</em>`;
+    el.innerHTML = `<span class="bank-name">${b.name}</span><em>${b.questions.length} 题 · ${bankPct(b).pct}%${b.id === state.activeBankId ? ' · 当前' : ''}</em>`;
     el.onclick = () => {
       state.activeBankId = b.id;
       save();
@@ -1719,7 +1773,12 @@ function startWrongReview() {
   go('practice'); renderPractice(); scrollToCard();
 }
 
-function renderAll() { renderHome(); renderSetup(); }
+function renderHabits() {
+  $$('[data-habit]').forEach(el => el.classList.toggle('on', !!state.settings[el.dataset.habit]));
+  $$('#vibrate-row .chip').forEach(el => el.classList.toggle('on', vibLevel() === el.dataset.vib));
+}
+
+function renderAll() { renderHome(); renderSetup(); renderHabits(); }
 
 let toastTimer = null;
 function toast(msg) {

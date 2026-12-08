@@ -74,6 +74,9 @@
       <div class="setup-bank" id="setup-bank">—</div>
       <button class="btn ghost small-btn" id="btn-bank-switch">切换题库</button>
       <div class="muted small" id="setup-bank-sub">选范围后开始</div>
+      <div class="setup-progress" id="setup-progress"><i id="setup-progress-fill"></i></div>
+      <div class="muted small setup-sub2" id="setup-bank-sub2">累计做过</div>
+      <div class="setup-progress alt" id="setup-progress2"><i id="setup-progress2-fill"></i></div>
 
       <h3 class="section-title">练习范围</h3>
       <div class="btn-row">
@@ -85,7 +88,6 @@
       <div class="chip-row">
         <button class="chip on" data-start="resume">▶ 继续</button>
         <button class="chip" data-start="zero">从头</button>
-        <button class="chip" data-start="pick">自选</button>
       </div>
       <div class="muted small" id="range-hint">本次范围：第 1 - 1000 题</div>
 
@@ -99,19 +101,12 @@
         <button class="chip" data-count="all">全部</button>
       </div>
 
-      <h3 class="section-title">答题习惯</h3>
-      <div class="chip-row" id="habit-row">
-        <button class="chip on" data-habit="autoNext">答对自动下一题</button>
-        <button class="chip on" data-habit="swipe">左右滑动切题</button>
-        <button class="chip on" data-habit="vibrate">答题震动</button>
-      </div>
-
       <button class="btn primary big" id="start-practice">开始练习</button>
     </div>
 
     <div class="card">
       <h3 class="section-title">模拟考试</h3>
-      <div class="muted small">抽题数量</div>
+      <div class="muted small sub-title">抽题数量</div>
       <div class="chip-row" id="exam-count-row">
         <button class="chip" data-examcount="20">20 题</button>
         <button class="chip" data-examcount="50">50 题</button>
@@ -144,7 +139,10 @@
 
     <div class="card q-card" id="q-card">
       <div class="q-top">
-        <div class="pill" id="q-index">第 1 / 1000 题</div>
+        <div class="q-progress" id="q-index">
+          <div class="q-progress-fill" id="q-progress-fill"></div>
+          <span class="q-progress-text" id="q-progress-text">1 / 1000</span>
+        </div>
         <div class="q-tools">
           <button class="icon-btn" id="btn-fav" title="收藏">☆</button>
           <button class="icon-btn" id="btn-sheet" title="答题卡">≡</button>
@@ -363,6 +361,21 @@ D. 2(C0-C0)
     </div>
 
     <div class="card">
+      <h3 class="section-title">答题习惯</h3>
+      <div class="chip-row">
+        <button class="chip on" data-habit="autoNext">答对自动下一题</button>
+        <button class="chip on" data-habit="swipe">左右滑动切题</button>
+      </div>
+      <div class="muted small sub-title">答题震动强度</div>
+      <div class="chip-row" id="vibrate-row">
+        <button class="chip" data-vib="off">关</button>
+        <button class="chip" data-vib="weak">弱</button>
+        <button class="chip on" data-vib="mid">中</button>
+        <button class="chip" data-vib="strong">强</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h3 class="section-title">外观偏好</h3>
       <div class="sub-label">
         <span class="muted small">题目颜色</span>
@@ -390,19 +403,20 @@ D. 2(C0-C0)
         <button class="swatch" data-optcolor="purple" aria-label="紫"><i class="dot" style="background:var(--c-purple)">A</i></button>
       </div>
 
-      <div class="muted smallow">
+      <div class="muted small sub-title">题目字号</div>
+      <div class="chip-row" id="q-size-row">
         <button class="chip" data-qsize="small">小</button>
         <button class="chip" data-qsize="standard">标准</button>
         <button class="chip" data-qsize="large">大</button>
         <button class="chip" data-qsize="xlarge">特大</button>
       </div>
-      <div class="muted small" style="margin-top:14px">选项字号</div>
+      <div class="muted small sub-title">选项字号</div>
       <div class="chip-row" id="opt-size-row">
         <button class="chip" data-optsize="small">小</button>
         <button class="chip" data-optsize="standard">标准</button>
         <button class="chip" data-optsize="large">大</button>
       </div>
-      <div class="muted small" style="margin-top:14px">选项样式</div>
+      <div class="muted small sub-title">选项样式</div>
       <div class="chip-row" id="opt-compact-row">
         <button class="chip" data-compact="0">标准间距</button>
         <button class="chip" data-compact="1">紧凑选项</button>
@@ -421,7 +435,7 @@ D. 2(C0-C0)
       <button class="row-item" id="me-wipe"><span>清空全部数据</span><em>含题库，谨慎</em></button>
     </div>
     <div class="card">
-      <div class="muted small">ChengGrind · v1.0.11</div>
+      <div class="muted small">ChengGrind · v1.0.16</div>
       <div class="muted small">选完即判 · 随时重练 · 数据只在本机</div>
       <div class="muted small" id="me-store">存储：—</div>
     </div>
