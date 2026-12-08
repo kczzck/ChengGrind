@@ -1,7 +1,23 @@
 # ChengGrind
 
-ChengGrind 是一个纯本地、无联网、无广告的刷题 App（**v1.0.11**）。界面深色卡片风格，答题逻辑参考主流题库 App：
-**单选/判断点选即判、多选提交判定、可随时「本题重练」/「整库重练」**。
+**纯本地、离线、无广告的 Android 刷题 App**。单选 / 多选 / 判断 / 简答，答题卡、错题本、收藏夹、模拟考试、逐题正确率，题库自己导入。不申请网络权限，所有数据只留在本机。
+
+[![Release](https://img.shields.io/github/v/release/kczzck/ChengGrind?label=release&color=4f7cff)](https://github.com/kczzck/ChengGrind/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/kczzck/ChengGrind/total?color=4f7cff)](https://github.com/kczzck/ChengGrind/releases)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)]()
+
+### [⬇️ 下载最新 APK](https://github.com/kczzck/ChengGrind/releases/latest)
+
+> 本仓库只提供**无题库版**（空库），首次打开后从「导入」页自行导入题库 —— 不夹带任何第三方题库内容。
+
+<p align="center">
+  <img src="docs/screenshots/home.png" width="31%" alt="首页：今日练题、错题、收藏、学习记录" />
+  <img src="docs/screenshots/quiz.png" width="31%" alt="答题：点选即判，答后显示答案与解析" />
+  <img src="docs/screenshots/sheet.png" width="31%" alt="答题卡：对错一目了然，可跳题" />
+</p>
+
+界面深色卡片风格，答题逻辑参考主流题库 App：**单选/判断点选即判、多选提交判定、可随时「本题重练」/「整库重练」**。
 
 - 包名：`com.minis.chenggrind`（想换自己的，改 `gen_manifest.py` 的 `PKG` 与 `ACT`、以及 `MainActivity.java` 的 package 后重新构建）
 - 最低系统：Android 8.0（minSdk 26），targetSdk 34
