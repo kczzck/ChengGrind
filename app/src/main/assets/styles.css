@@ -681,3 +681,16 @@ body.kbd .chat-bar{padding-bottom:10px}
   border:1px solid rgba(255,176,32,.38);border-radius:14px;padding:12px 14px;
   font-size:13px;line-height:1.7;color:var(--text);margin-bottom:14px}
 .warn-box .warn-icon{flex:0 0 auto;font-size:15px;line-height:1.4}
+
+/* 答题页：AI 生成解析 */
+.ai-ana-row{margin-top:14px}
+.ai-ana-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;
+  background:var(--card2);border:1px dashed var(--line);color:var(--accent);
+  font-family:inherit;font-size:13.5px;border-radius:12px;padding:11px 14px}
+.ai-ana-btn:disabled{opacity:.55}
+.ai-draft{margin-top:12px;padding:13px 14px;border:1px solid var(--accent);border-radius:14px;background:var(--card2)}
+.ai-draft.hidden{display:none}
+.ai-draft-tag{font-size:11.5px;color:var(--accent);letter-spacing:.02em;margin-bottom:8px}
+.ai-draft-text{font-size:14.5px;line-height:1.75;white-space:pre-wrap;word-break:break-word;color:var(--text)}
+.qe-del{margin-top:16px;color:#FF7A85;border-color:rgba(255,122,133,.45);background:rgba(255,122,133,.08)}
+.ai-ana-row.hidden{display:none}

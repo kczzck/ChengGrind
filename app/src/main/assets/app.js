@@ -1,7 +1,7 @@
 /* ChengGrind · 本地离线刷题 App
  * 答题逻辑：单选/判断点选即判；多选/简答手动提交；本题重练/整库重练当场生效。
  */
-const APP_VER = '2.2.8';
+const APP_VER = '2.2.9';
 const LS_KEY = 'chenggrind_state_v1';
 const LEGACY_KEYS = ['shiroha_new_state_v1'];
 const LS_BANKS = 'chenggrind_banks_v1';
@@ -43,7 +43,7 @@ let state = {
 };
 
 let session = null;     // {bankId, ids:[qid...], index:0, mode:'ordered'|'random'}
-let ui = {showAnalysis:false, sheetOpen:false};
+let ui = {showAnalysis:false, sheetOpen:false, aiDraft:null, aiLoading:false};
 
 /* ---------- 工具 ---------- */
 const $ = s => document.querySelector(s);
@@ -714,6 +714,21 @@ function renderPractice() {
     v.className = 'verdict' + (ans.correct ? '' : ' bad');
     $('#answer-line').textContent = '正确答案：' + (q.answer.join('、') || '（无）');
     $('#analysis').textContent = q.analysis || '暂无解析';
+    const hasAn = !!(q.analysis && String(q.analysis).trim());
+    const anaBtn = $('#btn-ai-ana');
+    if (anaBtn && !ui.aiLoading) { anaBtn.textContent = hasAn ? '✦ AI 重写解析' : '✦ AI 生成解析'; anaBtn.disabled = false; }
+    const draftBox = $('#ai-ana-draft'), btnRow = $('#ai-ana-row');
+    if (draftBox && btnRow) {
+      const d = ui.aiDraft;
+      if (d && d.qid === q.id) {
+        draftBox.classList.remove('hidden');
+        btnRow.classList.add('hidden');
+        const dt = $('#ai-draft-text'); if (dt) dt.textContent = d.text;
+      } else {
+        draftBox.classList.add('hidden');
+        btnRow.classList.remove('hidden');
+      }
+    }
   } else {
     rb.classList.add('hidden');
   }
@@ -1409,6 +1424,14 @@ function bindUI() {
   if (fixMerge) fixMerge.onclick = mergeAnalysis;
   const fixClose = $('#btn-fix-close');
   if (fixClose) fixClose.onclick = () => $('#fix-sheet').classList.add('hidden');
+  const anaBtn = $('#btn-ai-ana');
+  if (anaBtn) anaBtn.onclick = aiMakeAnalysis;
+  const qDel = $('#qedit-delete');
+  if (qDel) qDel.onclick = deleteCurrentQuestion;
+  const anaSave = $('#btn-ai-ana-save');
+  if (anaSave) anaSave.onclick = aiSaveAnalysis;
+  const anaDiscard = $('#btn-ai-ana-discard');
+  if (anaDiscard) anaDiscard.onclick = aiDiscardAnalysis;
   const makeVar = $('#btn-make-var');
   if (makeVar) makeVar.onclick = aiVariants;
   const fixAi = $('#btn-fix-ai');
@@ -2533,6 +2556,76 @@ function mergeVariants() {
   $('#var-sheet').classList.add('hidden');
   toast(`已加入 ${n} 道变式题 · 在题库末尾`);
 }
+/* ---------- 单题 AI 解析（生成后可选择是否保存） ---------- */
+/* ---------- 删除当前题 ---------- */
+function deleteCurrentQuestion() {
+  const q = curQ();
+  if (!q || !session) { toast('先打开一道题'); return; }
+  const b = state.banks.find(x => x.id === session.bankId);
+  if (!b) return;
+  const num = q.number || '?';
+  askConfirm(`删除第 ${num} 题？题目和它的作答记录都会消失，不能恢复。`, () => {
+    const idx = b.questions.findIndex(x => x.id === q.id);
+    if (idx >= 0) b.questions.splice(idx, 1);
+    Object.keys(state.answers || {}).forEach(k => { if (state.answers[k]) delete state.answers[k][q.id]; });
+    Object.keys(state.favorites || {}).forEach(k => { if (state.favorites[k]) delete state.favorites[k][q.id]; });
+    if (state.stats[b.id]) delete state.stats[b.id][q.id];
+    if (session) {
+      session.ids = (session.ids || []).filter(id => id !== q.id);
+      if (!session.ids.length) session = null;
+      else if (session.index >= session.ids.length) session.index = session.ids.length - 1;
+    }
+    if (idx >= 0 && (state.progress[b.id] || 0) > idx) state.progress[b.id] = Math.max(0, state.progress[b.id] - 1);
+    saveBanks(); save();
+    $('#qedit-sheet').classList.add('hidden');
+    if (session) { renderPractice(); renderSetup(); toast('已删除本题'); }
+    else { go('setup'); toast('题库空了，换个题库吧'); }
+  });
+}
+
+function aiAnalysisPrompt(q) {
+  const opts = (q.options || []).map(o => o.key + '. ' + o.text).join('\n');
+  return `请为下面这道题写一段 60–150 字的中文解析：先说正确答案为什么对，再点出易错点或常见干扰项。只输出解析正文，不要标题、不要 markdown、不要重复题干。\n\n题型：${TYPE_NAME[q.type] || q.type}\n题干：${q.question}${opts ? '\n选项：\n' + opts : ''}\n正确答案：${(q.answer || []).join('、') || '（见题干）'}`;
+}
+async function aiMakeAnalysis() {
+  const q = curQ();
+  if (!q || !session) return;
+  if (!aiReady()) { toast('先在「我的 → AI 接口」里填地址和 Key'); go('me'); return; }
+  if (ui.aiLoading) return;
+  ui.aiLoading = true;
+  const btn = $('#btn-ai-ana');
+  if (btn) { btn.textContent = 'AI 正在写…'; btn.disabled = true; }
+  try {
+    const txt = await aiChat([
+      {role: 'system', content: '你是一个学习辅导助手，负责为题目撰写简洁、准确的中文解析。'},
+      {role: 'user', content: aiAnalysisPrompt(q)}
+    ]);
+    const clean = String(txt).trim().replace(/^```[a-z]*\s*/i, '').replace(/```$/, '').slice(0, 800).trim();
+    if (!clean) { toast('AI 返回为空，再试一次'); return; }
+    ui.aiDraft = {qid: q.id, text: clean};
+  } catch (e) {
+    toast('AI 出错：' + e.message);
+  } finally {
+    ui.aiLoading = false;
+    renderPractice();
+  }
+}
+function aiSaveAnalysis() {
+  const d = ui.aiDraft; if (!d) return;
+  const q = curQ();
+  if (!q || q.id !== d.qid) { ui.aiDraft = null; renderPractice(); return; }
+  q.analysis = d.text;
+  ui.aiDraft = null;
+  saveBanks(); save();
+  renderPractice();
+  toast('解析已保存 · 下次打开就在');
+}
+function aiDiscardAnalysis() {
+  ui.aiDraft = null;
+  renderPractice();
+  toast('已丢弃，没有保存');
+}
+
 async function aiVariants() {
   const q = curQ();
   if (!q || !session) { toast('先打开一道题'); return; }

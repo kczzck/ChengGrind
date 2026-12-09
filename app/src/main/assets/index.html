@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>ChengGrind</title>
-<link rel="stylesheet" href="styles.css?v=83">
+<link rel="stylesheet" href="styles.css?v=86">
 </head>
 <body>
 <div id="app">
@@ -220,6 +220,17 @@
         <div class="answer-line" id="answer-line"></div>
         <div class="analysis-title">解析</div>
         <div class="analysis" id="analysis">暂无解析</div>
+        <div class="ai-ana-row" id="ai-ana-row">
+          <button class="ai-ana-btn" id="btn-ai-ana">✦ AI 生成解析</button>
+        </div>
+        <div class="ai-draft hidden" id="ai-ana-draft">
+          <div class="ai-draft-tag">AI 生成 · 还没保存</div>
+          <div class="ai-draft-text" id="ai-draft-text"></div>
+          <div class="btn-row">
+            <button class="btn ghost" id="btn-ai-ana-discard">不要</button>
+            <button class="btn primary" id="btn-ai-ana-save">保存解析</button>
+          </div>
+        </div>
         <div class="btn-row single" style="margin-top:16px">
           <button class="btn ghost" id="btn-make-var">✦ 举一反三</button>
         </div>
@@ -691,6 +702,7 @@ D. 2(C0-C0)
       </div>
       <div class="qe-label">解析</div>
       <textarea id="qedit-analysis" class="qe-area qe-short" placeholder="可留空"></textarea>
+      <button class="btn danger qe-del" id="qedit-delete">删除本题</button>
       <div class="btn-row">
         <button class="btn ghost" id="qedit-cancel">取消</button>
         <button class="btn primary" id="qedit-save">保存</button>
@@ -855,6 +867,6 @@ D. 2(C0-C0)
     </div>
   </div>
 </div>
-<script src="app.js?v=83"></script>
+<script src="app.js?v=86"></script>
 </body>
 </html>
