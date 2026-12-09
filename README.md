@@ -14,14 +14,19 @@
 > 本仓库只提供**无题库版**（空库），首次打开后从「导入」页自行导入题库 —— 不夹带任何第三方题库内容。
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="31%" alt="首页：今日练题、待复习、错题本、收藏夹、学习记录" />
-  <img src="docs/screenshots/quiz.png" width="31%" alt="答题：题目进度条、点选即判，答后显示答案与解析" />
-  <img src="docs/screenshots/sheet.png" width="31%" alt="答题卡：对错一目了然，可跳题" />
+  <img src="docs/screenshots/01-home.png" width="31%" alt="首页：今日目标、待复习、错题本，一屏看清今天该做什么" />
+  <img src="docs/screenshots/02-quiz.png" width="31%" alt="答题：点选即判，答完给答案和解析" />
+  <img src="docs/screenshots/03-ask.png" width="31%" alt="问 AI：随时提问，题目自动带上" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/settings.png" width="31%" alt="设置：六套主题、答题习惯与震动强度、题目与选项颜色" />
-  <img src="docs/screenshots/settings2.png" width="31%" alt="设置下半：导出题库、恢复上次记录、清空数据" />
-  <img src="docs/screenshots/import.png" width="31%" alt="导入：粘 JSON 或纯文本，自动识别后确认" />
+  <img src="docs/screenshots/04-me.png" width="31%" alt="我的：AI 接口填完即用，设置折叠收进一屏" />
+  <img src="docs/screenshots/05-stats.png" width="31%" alt="学习记录：累计作答、正确率、连续天数、最近 7 天" />
+  <img src="docs/screenshots/06-map.png" width="31%" alt="完成度地图：记忆温度，越冷越该复习" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/07-settings.png" width="31%" alt="答题习惯：信心下注、犹豫曲线、否定词高亮" />
+  <img src="docs/screenshots/08-import.png" width="31%" alt="导入：粘 JSON 或纯文本，自动识别后确认" />
+  <img src="docs/screenshots/09-data.png" width="31%" alt="学习数据：平均用时、错因分布、犹豫曲线" />
 </p>
 
 界面深色卡片风格，答题逻辑参考主流题库 App：**单选/判断点选即判、多选提交判定、可随时「本题重练」/「整库重练」**。
