@@ -70,12 +70,14 @@ nodes = [
     Node('ns', 1, prefix=PREFIX, uri=URI),
     start('manifest', [
         plain_attr('package', PKG),
-        attr('versionCode', 38, 0x10),
-        attr('versionName', '1.0.28'),
+        attr('versionCode', 60, 0x10),
+        attr('versionName', '2.2.8'),
     ]),
     start('uses-sdk', [attr('minSdkVersion', 26, 0x10), attr('targetSdkVersion', 34, 0x10)]),
     end('uses-sdk'),
     start('uses-permission', [attr('name', 'android.permission.VIBRATE')]),
+    end('uses-permission'),
+    start('uses-permission', [attr('name', 'android.permission.INTERNET')]),
     end('uses-permission'),
     start('application', [
         attr('label', LABEL),

@@ -23,6 +23,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        // 键盘弹出时不缩放、不平移窗口（ADJUST_NOTHING），键盘高度由 inset 回调告诉前端，只抬输入栏
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0E1526"));
         WebSettings s = web.getSettings();
@@ -31,6 +33,8 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
+        s.setAllowFileAccessFromFileURLs(true);
+        s.setAllowUniversalAccessFromFileURLs(true);
         s.setTextZoom(100);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
@@ -40,6 +44,19 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                        view.getContext().startActivity(i);
+                        return true;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return false;
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 int top = 0, bottom = 0;
@@ -83,6 +100,38 @@ public class MainActivity extends Activity {
                 }
             }
         });
+        // 把输入法高度（CSS px）推给前端：只抬输入栏，底栏留在原位被键盘盖住
+        if (android.os.Build.VERSION.SDK_INT >= 20) {
+            web.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {
+                @Override
+                public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets ins) {
+                    int ime = 0;
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            ime = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                        } else {
+                            ime = ins.getSystemWindowInsetBottom();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    float d = getResources().getDisplayMetrics().density;
+                    int css = Math.round(ime / d);
+                    int top = 0;
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            top = ins.getInsets(android.view.WindowInsets.Type.systemBars()).top;
+                        } else {
+                            top = ins.getSystemWindowInsetTop();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    int topCss = Math.round(top / d);
+                    web.evaluateJavascript("window.__SAFE_TOP='" + topCss + "px';window.__KB=" + css +
+                        ";if(window.applyInsets)applyInsets();if(window.syncKbd)syncKbd();", null);
+                    return ins;
+                }
+            });
+        }
         web.addJavascriptInterface(new Store(this), "NativeStore");
         web.addJavascriptInterface(new Bars(this), "NativeUI");
         if (android.os.Build.VERSION.SDK_INT >= 19) {
@@ -172,6 +221,22 @@ public class MainActivity extends Activity {
                     try {
                         act.getWindow().setStatusBarColor(android.graphics.Color.parseColor(statusHex));
                         act.getWindow().setNavigationBarColor(android.graphics.Color.parseColor(navHex));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+
+        /** 打开外部链接（关于页的 GitHub） */
+        @android.webkit.JavascriptInterface
+        public void openUrl(final String url) {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        act.startActivity(i);
                     } catch (Throwable ignored) {
                     }
                 }

@@ -1,6 +1,7 @@
 /* ChengGrind · 本地离线刷题 App
  * 答题逻辑：单选/判断点选即判；多选/简答手动提交；本题重练/整库重练当场生效。
  */
+const APP_VER = '2.2.8';
 const LS_KEY = 'chenggrind_state_v1';
 const LEGACY_KEYS = ['shiroha_new_state_v1'];
 const LS_BANKS = 'chenggrind_banks_v1';
@@ -35,8 +36,10 @@ let state = {
   progress: {},         // {bankId: index}
   favorites: {},        // {qid:true}
   today: {date:'', count:0},
-  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', sound: true, combo: true, confidence: true, hesitation: true, theme: 'dark', qColor: 'default', optColor: 'default'},
-  stats: {}
+  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', sound: true, combo: true, confidence: true, hesitation: true, wrongOut: 2, negHl: true, ai: {base:'', key:'', model:''}, theme: 'dark', qColor: 'default', optColor: 'default'},
+  stats: {},
+  chats: [],
+  activeChatId: ''
 };
 
 let session = null;     // {bankId, ids:[qid...], index:0, mode:'ordered'|'random'}
@@ -80,7 +83,9 @@ function save() {
       today: state.today,
       settings: state.settings,
       stats: state.stats,
-      recent: (state.recent || []).slice(-60)
+      recent: (state.recent || []).slice(-60),
+      activeChatId: state.activeChatId || '',
+      chats: (state.chats || []).map(c => ({id:c.id, title:c.title, ts:c.ts, msgs:(c.msgs||[]).slice(-40)})).slice(0, 20)
     };
     // 记录变少（清空/整库重练）之前留一份快照，方便误操作后恢复
     try {
@@ -215,7 +220,11 @@ async function boot() {
   if (state.settings.combo === undefined) state.settings.combo = true;
   if (state.settings.confidence === undefined) state.settings.confidence = true;
   if (state.settings.hesitation === undefined) state.settings.hesitation = true;
+  if (state.settings.wrongOut === undefined) state.settings.wrongOut = 2;
+  if (state.settings.negHl === undefined) state.settings.negHl = true;
+  if (!state.settings.ai) state.settings.ai = {base:'', key:'', model:''};
   if (!Array.isArray(state.recent)) state.recent = [];
+  if (!Array.isArray(state.chats)) state.chats = [];
   backfillDue();
   if (!state.settings.theme) state.settings.theme = 'dark';
   if (!state.settings.qColor) state.settings.qColor = 'default';
@@ -277,12 +286,14 @@ function guessType(q) {
 /* ---------- 导航 ---------- */
 function go(tab) {
   $$('.screen').forEach(s => s.classList.remove('on'));
-  const map = {home:'#screen-home', setup:'#screen-setup', practice:'#screen-practice', import:'#screen-import', me:'#screen-me', guide:'#screen-guide'};
+  const map = {home:'#screen-home', setup:'#screen-setup', practice:'#screen-practice', import:'#screen-import', me:'#screen-me', guide:'#screen-guide', stats:'#screen-stats', chat:'#screen-chat'};
   $(map[tab]).classList.add('on');
   $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab || (tab === 'practice' && t.dataset.tab === 'setup')));
   window.scrollTo(0, 0);
   if (tab === 'home') renderHome();
   if (tab === 'setup') renderSetup();
+  if (tab === 'stats') renderStats();
+  if (tab === 'chat') renderChat();
 }
 
 /* ---------- 首页 ---------- */
@@ -309,7 +320,21 @@ function applyTheme() {
   $$('#theme-row .swatch').forEach(el => el.classList.toggle('on', el.dataset.theme === th));
 }
 
+let __vhBase = window.innerHeight;
+function syncKbd() {
+  const h = window.innerHeight;
+  if (h > __vhBase) __vhBase = h;
+  const kb = Math.max(Number(window.__KB || 0), Math.max(0, __vhBase - h));
+  const on = kb > 120;
+  document.documentElement.style.setProperty('--kb', (on ? kb : 0) + 'px');
+  document.body.classList.toggle('kbd', on);
+}
+window.addEventListener('resize', syncKbd);
+window.addEventListener('orientationchange', () => { __vhBase = window.innerHeight; syncKbd(); });
+
 function applyInsets() {
+  const _tb = document.querySelector('.tabbar');
+  if (_tb) document.documentElement.style.setProperty('--tabh', _tb.offsetHeight + 'px');
   try {
     if (window.__SAFE_TOP) document.documentElement.style.setProperty('--safe-top', window.__SAFE_TOP);
     if (window.__SAFE_BOTTOM) document.documentElement.style.setProperty('--safe-bottom', window.__SAFE_BOTTOM);
@@ -347,7 +372,8 @@ function renderStore() {
   const el = $('#me-store');
   if (!el) return;
   const ansTotal = Object.keys(state.answers || {}).reduce((n, k) => n + Object.keys(state.answers[k] || {}).length, 0);
-  el.textContent = `版本 1.0.28 · 存储：${Store.native ? '原生文件' : 'localStorage'} · 已存作答 ${ansTotal} 条 · 题库 ${state.banks.length} 个`;
+  el.textContent = `数据存在${Store.native ? '本机文件' : '本地存储'} · ${ansTotal} 条作答记录 · ${state.banks.length} 个题库`;
+  const v = $('#me-ver'); if (v) v.textContent = 'v' + APP_VER;
 }
 
 function renderHome() {
@@ -355,6 +381,17 @@ function renderHome() {
   renderAppearance();
   const b = bank(); if (!b) return;
   const {wrong, done} = counts(b.id);
+  const now = new Date();
+  const greetEl = $('#home-greet'), dateEl = $('#home-date');
+  if (greetEl) {
+    const h = now.getHours();
+    greetEl.textContent = h < 5 ? '还没睡' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : h < 23 ? '晚上好' : '这么晚了';
+  }
+  if (dateEl) {
+    const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
+    dateEl.textContent = `${now.getMonth() + 1}月${now.getDate()}日 · ${wd}`;
+  }
+  renderHeatStrip(b);
   $('#home-bank').textContent = `${b.name} · ${b.questions.length} 题`;
   $('#home-today').textContent = `${state.today.count || 0} 题`;
   const dueN = dueList(b.id).length;
@@ -374,6 +411,7 @@ function renderHome() {
   if (ring) ring.style.strokeDashoffset = String(169.6 * (1 - pct));
   const wrap = document.querySelector('.hero-ring-wrap');
   if (wrap) wrap.classList.toggle('done', pct >= 1);
+  const hp = $('#hero-pct'); if (hp) hp.textContent = Math.round(pct * 100) + '%';
   const hd = $('#hero-done'); if (hd) hd.textContent = todayDone;
   const hg = $('#hero-goal'); if (hg) hg.textContent = '/' + goal;
 }
@@ -395,6 +433,12 @@ function bankAllTimePct(b) {
   let done = 0;
   (b.questions || []).forEach(q => { const s = st[q.id]; if (s && s.n > 0) done++; });
   return {done, total, pct: total ? Math.round(done / total * 100) : 0};
+}
+
+/** 当前题型勾选下可用的题数 */
+function selectedCount() {
+  const b = bank(); if (!b) return 0;
+  return b.questions.filter(q => setup.types[q.type]).length;
 }
 
 function renderSetup() {
@@ -419,11 +463,23 @@ function renderSetup() {
     renderSetup();
   });
   $$('[data-start]').forEach(el => el.classList.toggle('on', el.dataset.start === setup.start));
-  $$('[data-mode]').forEach(el => el.classList.toggle('primary', el.dataset.mode === setup.mode));
-  $$('[data-mode]').forEach(el => el.classList.toggle('ghost', el.dataset.mode !== setup.mode));
+  $$('[data-mode]').forEach(el => el.classList.toggle('on', el.dataset.mode === setup.mode));
   $$('#count-row .chip').forEach(el => el.classList.toggle('on', el.dataset.count === setup.count));
   $$('#exam-count-row .chip').forEach(el => el.classList.toggle('on', (state.settings.examCount || '20') === el.dataset.examcount));
   $$('#exam-order-row .chip').forEach(el => el.classList.toggle('on', (state.settings.examOrder || 'shuffle') === el.dataset.examorder));
+  // 题型 / 题量 → 文字状态 + 开始按钮文案
+  const tHint = $('#type-hint');
+  if (tHint) {
+    const chosen = Object.keys(types).filter(t => setup.types[t]).length;
+    tHint.textContent = chosen === Object.keys(types).length ? `全部 ${b.questions.length} 题` : `已选 ${chosen} 类`;
+  }
+  const cHint = $('#count-hint');
+  if (cHint) cHint.textContent = setup.count === 'all' ? `全部 ${b.questions.length} 题` : `${setup.count} 题`;
+  const cta = $('#start-practice');
+  if (cta) {
+    const cnt = setup.count === 'all' ? `全部 ${selectedCount()} 题` : `${Math.min(+setup.count, selectedCount())} 题`;
+    cta.textContent = `开始练习 · ${cnt}`;
+  }
   const startIdx = setup.start === 'zero' ? 0 : (state.progress[b.id] || 0);
   $('#range-hint').textContent = `本次范围：第 ${startIdx + 1} - ${b.questions.length} 题`;
 }
@@ -526,6 +582,18 @@ function setQProgress(cur, total) {
   }
 }
 
+/* ---------- 否定词高亮 ---------- */
+const NEG_RE = /(不正确|不属于|不允许|不包括|不一定|不是|不会|不能|不得|不应|不准|不可|不必|没有|无需|无须|除了|除外|禁止|错误|不|非(?!常)|未)/g;
+function escHtml(s) {
+  return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function renderQText(q) {
+  const el = $('#q-text');
+  const prefix = q.number ? `${q.number}. ` : '';
+  if (state.settings.negHl === false) { el.textContent = prefix + q.question; return; }
+  el.innerHTML = escHtml(prefix) + escHtml(q.question).replace(NEG_RE, '<em class="neg-hl">$1</em>');
+}
+
 function renderPractice() {
   let q = curQ();
   if (!q && session) {
@@ -536,7 +604,7 @@ function renderPractice() {
       q = curQ();
     }
   }
-  if (!q) { toast('题目数据异常，请到「我的」→ 恢复内置题库'); return; }
+  if (!q) { toast('题目数据异常，请到「我的」→ 题库管理里切换题库'); return; }
   const b = state.banks.find(x => x.id === session.bankId);
   const isExam = session.mode === 'exam';
   const ans = isExam
@@ -568,7 +636,7 @@ function renderPractice() {
     warn.classList.toggle('hidden', !isWarn);
     if (isWarn) warn.textContent = `易错 ×${wrongTimes}`;
   }
-  $('#q-text').textContent = q.number ? `${q.number}. ${q.question}` : q.question;
+  renderQText(q);
   if (session.qStartQid !== q.id || !session.qStart) {
     session.qStartQid = q.id; session.qStart = Date.now(); session.confSel = null;
   }
@@ -637,7 +705,12 @@ function renderPractice() {
     rb.classList.remove('hidden');
     const v = $('#verdict');
     const lucky = ans.correct && stAll && stAll.lastConf === 'unsure';
-    v.textContent = ans.correct ? (lucky ? '回答正确 · 侥幸' : '回答正确') : '回答错误';
+    let vtxt = ans.correct ? (lucky ? '回答正确 · 侥幸' : '回答正确') : '回答错误';
+    const outN = Number(state.settings.wrongOut || 0);
+    if (ans.correct && outN > 0 && stAll && stAll.streakOk > 0 && stAll.streakOk < outN) {
+      vtxt += ` · 连对 ${stAll.streakOk}/${outN}`;
+    }
+    v.textContent = vtxt;
     v.className = 'verdict' + (ans.correct ? '' : ' bad');
     $('#answer-line').textContent = '正确答案：' + (q.answer.join('、') || '（无）');
     $('#analysis').textContent = q.analysis || '暂无解析';
@@ -736,6 +809,18 @@ function judge(q, sel, text) {
   const st = state.stats[bid][q.id];
   if (spent) { st.ms = (st.ms || 0) + spent; st.tn = (st.tn || 0) + 1; }
   srsUpdate(st, correct);
+  // 错题连对移出：在任意作用域连对 N 次，就删掉主题库里那条例「答错」记录，题目退出错题本
+  const outN = Number(state.settings.wrongOut || 0);
+  st.streakOk = correct ? (st.streakOk || 0) + 1 : 0;
+  if (correct && outN > 0 && st.streakOk >= outN) {
+    const mainA = state.answers[bid] || {};
+    if (mainA[q.id] && !mainA[q.id].correct) {
+      delete mainA[q.id];
+      st.streakOk = 0;
+      st.clearedAt = Date.now();
+      toast(`已移出错题本 · 连对 ${outN} 次`);
+    }
+  }
   const conf = session.confSel || '';
   if (correct && conf === 'unsure') {
     st.iv = 1; st.due = dayStr(1); st.lucky = (st.lucky || 0) + 1;
@@ -1137,6 +1222,91 @@ function importText(raw) {
   setTimeout(() => go('home'), 600);
 }
 
+/* ---------- AI 问答 ---------- */
+const CHAT_CTX = 12;          // 每次提问最多带最近 12 条，防止上下文爆表
+function chats() { state.chats = state.chats || []; return state.chats; }
+function activeChat() {
+  const list = chats();
+  let c = list.find(x => x.id === state.activeChatId);
+  if (!c) { c = {id: uid(), title: '新对话', msgs: [], ts: Date.now()}; list.unshift(c); state.activeChatId = c.id; }
+  return c;
+}
+function newChat() {
+  const c = {id: uid(), title: '新对话', msgs: [], ts: Date.now()};
+  chats().unshift(c);
+  state.chats = chats().slice(0, 20);
+  state.activeChatId = c.id;
+  save(); renderChat();
+  toast('新对话 · 上下文已清空');
+}
+function chatScroll() { const l = $('#chat-list'); if (l) l.scrollTop = l.scrollHeight; }
+function renderChat() {
+  const box = $('#chat-list'); if (!box) return;
+  const c = activeChat();
+  if (!c.msgs.length) {
+    const warn = aiReady() ? '' : '<br><span style="color:var(--accent)">还没配置 AI 接口 → 我的 → AI 接口</span>';
+    box.innerHTML = '<div class="chat-empty">做题遇到不懂的，直接在这里问。<br>点下面的快捷按钮，会把当前这道题一起带上。<br>聊久了点「＋ 新对话」，上下文从零开始。' + warn + '</div>';
+  } else {
+    box.innerHTML = c.msgs.map(m => `<div class="msg ${m.role === 'user' ? 'user' : 'ai'}">${escHtml(m.content)}</div>`).join('');
+  }
+  const ctx = $('#chat-ctx');
+  if (ctx) ctx.textContent = c.msgs.length ? `本对话 ${c.msgs.length} 条消息 · 提问时最多带最近 ${CHAT_CTX} 条` : '';
+}
+function questionContext(kind) {
+  const p = state.lastPos;
+  const b = p && state.banks.find(x => x.id === p.bankId);
+  const q = b && b.questions.find(x => x.id === p.qid);
+  if (!q) return '';
+  const opts = (q.options || []).map(o => o.key + '. ' + o.text).join('\n');
+  const ans = (q.answer || []).join('、');
+  const body = `第 ${q.number || '?'} 题：${q.question}${opts ? '\n' + opts : ''}\n正确答案：${ans || '（无）'}${q.analysis ? '\n题库解析：' + q.analysis : ''}`;
+  const ask = {explain: '帮我讲讲这道题，为什么是这个答案，考点是什么。', wrong: '这道题我总做错，帮我分析一下容易错在哪。', related: '这道题涉及哪些相关知识点？帮我梳理成几条。'}[kind] || '';
+  return ask + '\n\n' + body;
+}
+async function sendChat() {
+  const inp = $('#chat-input');
+  const text = (inp.value || '').trim();
+  if (!text) return;
+  if (!aiReady()) { toast('先在「我的 → AI 接口」里填地址和 Key'); go('me'); return; }
+  const c = activeChat();
+  c.msgs.push({role: 'user', content: text, ts: Date.now()});
+  if (c.title === '新对话') c.title = text.slice(0, 16);
+  c.ts = Date.now();
+  inp.value = ''; inp.style.height = '44px';
+  save(); renderChat(); chatScroll();
+  const btn = $('#btn-chat-send'); if (btn) btn.disabled = true;
+  const list = $('#chat-list');
+  const tip = document.createElement('div');
+  tip.className = 'msg ai typing'; tip.textContent = '思考中…';
+  list.appendChild(tip); chatScroll();
+  try {
+    const sys = {role: 'system', content: '你是一个学习辅导助手，帮学生解答题目、讲解知识点、梳理思路。回答要短、准、贴题：先给结论，再给 1-3 条理由，必要时点出易错点；不确定就直说，不要编造。'};
+    const hist = c.msgs.slice(-CHAT_CTX).map(m => ({role: m.role, content: m.content}));
+    const reply = await aiChat([sys].concat(hist));
+    c.msgs.push({role: 'assistant', content: String(reply).trim(), ts: Date.now()});
+    save(); renderChat(); chatScroll();
+  } catch (e) {
+    tip.remove();
+    toast('AI 出错：' + e.message);
+  } finally { if (btn) btn.disabled = false; }
+}
+function openChatHistory() {
+  const list = chats();
+  $('#chat-hist-sub').textContent = `${list.length} 个对话 · 点一条切换`;
+  $('#chat-hist-list').innerHTML = list.map(c => {
+    const d = new Date(c.ts || Date.now());
+    const t = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const on = c.id === state.activeChatId ? ' ·当前' : '';
+    return `<button class="row-item" data-cid="${c.id}"><span>${escHtml(c.title || '新对话')}</span><em>${t}${on}</em></button>`;
+  }).join('') || '<div class="muted small">还没有对话</div>';
+  $$('#chat-hist-list [data-cid]').forEach(el => el.onclick = () => {
+    state.activeChatId = el.dataset.cid; save();
+    $('#chat-hist-sheet').classList.add('hidden');
+    renderChat(); chatScroll();
+  });
+  $('#chat-hist-sheet').classList.remove('hidden');
+}
+
 /* ---------- 事件绑定 ---------- */
 function bindUI() {
   $$('.tab').forEach(t => t.onclick = () => {
@@ -1174,7 +1344,14 @@ function bindUI() {
 
   $('#btn-search').onclick = openSearch;
   $('#btn-close-search').onclick = closeSearch;
-  $('#search-input').oninput = e => doSearch(e.target.value);
+  let composing = false;
+  const si = $('#search-input');
+  si.addEventListener('compositionstart', () => { composing = true; });
+  si.addEventListener('compositionend', () => { composing = false; doSearch(si.value); });
+  si.oninput = e => { if (!composing) doSearch(e.target.value); };
+  si.onkeydown = e => { if (e.key === 'Enter') { try { si.blur(); } catch (err) {} doSearch(si.value); } };
+  const goBtn = $('#btn-do-search');
+  if (goBtn) goBtn.onclick = () => { try { si.blur(); } catch (err) {} doSearch(si.value); };
   $$('#search-scope-row .chip').forEach(el => el.onclick = () => {
     searchScope = el.dataset.scope;
     $$('#search-scope-row .chip').forEach(x => x.classList.toggle('on', x === el));
@@ -1204,10 +1381,13 @@ function bindUI() {
     if (g === 'wrong') { go('setup'); setup.start = 'resume'; startWrongReview(); }
     else if (g === 'fav') { openFavSheet(); }
     else if (g === 'banks') { go('setup'); }
+    else if (g === 'stats') go('stats');
     else go('home');
   });
   $('#home-start').onclick = () => { go('setup'); };
   $('#home-wrongs').onclick = startWrongReview;
+  const statsBack = $('#btn-stats-back');
+  if (statsBack) statsBack.onclick = () => go('home');
   const dueBox = $('#home-due-box');
   if (dueBox) dueBox.onclick = startDueReview;
   const mapBtn = $('#btn-map');
@@ -1229,6 +1409,57 @@ function bindUI() {
   if (fixMerge) fixMerge.onclick = mergeAnalysis;
   const fixClose = $('#btn-fix-close');
   if (fixClose) fixClose.onclick = () => $('#fix-sheet').classList.add('hidden');
+  const makeVar = $('#btn-make-var');
+  if (makeVar) makeVar.onclick = aiVariants;
+  const fixAi = $('#btn-fix-ai');
+  if (fixAi) fixAi.onclick = aiFillAnalysis;
+  const aiSave = $('#btn-ai-save');
+  if (aiSave) aiSave.onclick = saveAI;
+  const aiTest = $('#btn-ai-test');
+  if (aiTest) aiTest.onclick = testAI;
+  bindCollapsibles();
+  const gh = $('#about-github');
+  if (gh) gh.onclick = () => openExternal('https://github.com/kczzck/ChengGrind');
+  const chatSend = $('#btn-chat-send');
+  if (chatSend) chatSend.onclick = sendChat;
+  const chatNew = $('#btn-chat-new');
+  if (chatNew) chatNew.onclick = newChat;
+  const chatHist = $('#btn-chat-history');
+  if (chatHist) chatHist.onclick = openChatHistory;
+  const chatHistClose = $('#btn-chat-hist-close');
+  if (chatHistClose) chatHistClose.onclick = () => $('#chat-hist-sheet').classList.add('hidden');
+  const chatInp = $('#chat-input');
+  if (chatInp) {
+    chatInp.addEventListener('focus', () => { window.scrollTo(0, 0); setTimeout(syncKbd, 60); });
+
+    chatInp.addEventListener('input', () => {
+      chatInp.style.height = '44px';
+      chatInp.style.height = Math.min(110, chatInp.scrollHeight) + 'px';
+    });
+    chatInp.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+    });
+  }
+  $$('[data-ask]').forEach(el => el.onclick = () => {
+    const txt = questionContext(el.dataset.ask);
+    if (!txt) { toast('先去练习页打开一道题'); return; }
+    const inp = $('#chat-input'); if (!inp) return;
+    inp.value = txt; inp.focus();
+    inp.style.height = Math.min(110, inp.scrollHeight) + 'px';
+  });
+  const hintBtn = $('#habit-hint-btn'), hintBody = $('#habit-hint');
+  if (hintBtn && hintBody) {
+    hintBtn.onclick = () => {
+      const stillCollapsed = hintBody.classList.toggle('collapsed');
+      hintBtn.classList.toggle('open', !stillCollapsed);
+    };
+  }
+  const varPrompt = $('#btn-var-prompt');
+  if (varPrompt) varPrompt.onclick = () => { fallbackCopy(varPromptText()); };
+  const varMerge = $('#btn-var-merge');
+  if (varMerge) varMerge.onclick = mergeVariants;
+  const varClose = $('#btn-var-close');
+  if (varClose) varClose.onclick = () => $('#var-sheet').classList.add('hidden');
   const nightPop = $('#night-pop');
   if (nightPop) {
     const closeNight = () => nightPop.classList.add('hidden');
@@ -1303,7 +1534,20 @@ function bindUI() {
     buzz('ok');
     toast(lv === 'off' ? '已关闭震动' : (lv === 'weak' ? '震动：弱' : lv === 'strong' ? '震动：强' : '震动：中'));
   });
+  $$('#wrongout-row .chip').forEach(el => el.onclick = () => {
+    const n = Number(el.dataset.wrongout || 0);
+    state.settings.wrongOut = n;
+    save(); renderHabits();
+    toast(n ? `错题连对 ${n} 次移出` : '已关闭错题自动移出');
+  });
   $('#start-practice').onclick = () => startPractice(setup.mode);
+  const examToggle = $('#exam-toggle'), examBody = $('#exam-body');
+  if (examToggle && examBody) {
+    examToggle.onclick = () => {
+      const open = examBody.classList.toggle('hidden');
+      examToggle.textContent = open ? '展开' : '收起';
+    };
+  }
   $('#start-exam').onclick = () => startExam();
   $$('#exam-count-row .chip').forEach(el => el.onclick = () => {
     state.settings.examCount = el.dataset.examcount; save(); renderSetup();
@@ -1419,7 +1663,7 @@ function bindUI() {
   const meDel = $('#me-delete-bank');
   if (meDel) meDel.onclick = () => {
     const b = bank(); if (!b) return;
-    askConfirm(`删除题库「${b.name}」（${b.questions.length} 题）？删掉后题目和记录都没了，需要的话可以「恢复内置题库」或重新导入。`, () => {
+    askConfirm(`删除题库「${b.name}」（${b.questions.length} 题）？删掉后题目和记录都没了，需要的话重新导入即可。`, () => {
       deleteBank(b.id);
     });
   };
@@ -1432,22 +1676,6 @@ function bindUI() {
       save(); renderAll();
       if (session) { session.index = 0; renderPractice(); }
       toast('已清除，共 ' + b.questions.length + ' 题，从头刷');
-    });
-  };
-  const meRestore = $('#me-restore');
-  // 无题库版（内置题库为空）时，隐藏“恢复内置题库”这一项
-  try {
-    const seed = window.__SEED_BANKS || {};
-    const seedQs = (seed.banks || seed || []).reduce((n, b) => n + ((b.questions || []).length), 0);
-    if (meRestore && seedQs === 0) meRestore.style.display = 'none';
-  } catch (e) {}
-  if (meRestore) meRestore.onclick = () => {
-    if (!window.__SEED_BANKS) { toast('内置题库不可用'); return; }
-    askConfirm('重新载入内置题库？（作答记录保留）', () => {
-      state.banks = (window.__SEED_BANKS.banks || window.__SEED_BANKS).map(normalizeBank);
-      state.activeBankId = state.banks[0].id;
-      saveBanks(); save(); renderAll();
-      toast('题库已恢复：' + state.banks.map(b => b.questions.length).join(' / ') + ' 题');
     });
   };
 }
@@ -1694,23 +1922,54 @@ function openSearch() {
 
 function closeSearch() { $('#search-sheet').classList.add('hidden'); }
 
+/** 这道题在哪个字段命中了关键词 */
+function matchField(q, kw) {
+  if ((q.question || '').indexOf(kw) >= 0) return '题干';
+  const opts = q.options || [];
+  for (let i = 0; i < opts.length; i++) {
+    if ((opts[i].text || '').indexOf(kw) >= 0) return '选项 ' + (opts[i].key || String.fromCharCode(65 + i));
+  }
+  if ((q.answer || []).join(' ').indexOf(kw) >= 0) return '答案';
+  if ((q.analysis || '').indexOf(kw) >= 0) return '解析';
+  return '';
+}
+
 function doSearch(kw) {
   kw = (kw || '').trim();
   const b = bank(); if (!b) return;
   const list = $('#search-results');
-  if (kw.length < 1) { list.innerHTML = ''; $('#search-hint').textContent = '输入关键词开始搜索'; return; }
-  const a = answersOf(b.id);
+  if (kw.length < 1) {
+    list.innerHTML = '';
+    $('#search-hint').textContent = '输入关键词后按搜索，题干 / 选项 / 答案 / 解析都会被检索';
+    return;
+  }
+  const low = kw.toLowerCase();
+  const ans = answersOf(b.id);
   let pool = b.questions;
-  if (searchScope === 'wrong') pool = pool.filter(q => a[q.id] && !a[q.id].correct);
+  if (searchScope === 'wrong') pool = pool.filter(q => ans[q.id] && !ans[q.id].correct);
   else if (searchScope === 'fav') pool = pool.filter(q => state.favorites[q.id]);
-  const hits = pool.filter(q => (q.question || '').indexOf(kw) >= 0).slice(0, 60);
-  $('#search-hint').textContent = hits.length ? `找到 ${hits.length} 题` : '没找到，换个关键词试试';
+
+  const hits = [];
+  pool.forEach(q => {
+    const f = matchField(q, kw) || matchField(q, kw) || (function () {
+      // 大小写不敏感兜底
+      const hay = [(q.question || '')].concat((q.options || []).map(o => o.text || []), [q.analysis || '']).join('\n').toLowerCase();
+      return hay.indexOf(low) >= 0 ? '题干' : '';
+    })();
+    if (f) hits.push({q: q, f: f});
+  });
+
+  $('#search-hint').textContent = hits.length
+    ? `找到 ${hits.length} 题` + (hits.length > 60 ? '（只显示前 60 条）' : '')
+    : `没有包含「${kw}」的题目，换个词试试`;
   list.innerHTML = '';
-  hits.forEach(q => {
+  hits.slice(0, 60).forEach(({q, f}) => {
     const el = document.createElement('button');
     el.className = 'result-item';
-    const pos = b.questions.indexOf(q) + 1;
-    el.innerHTML = `${q.question.slice(0, 60)}<em>第 ${pos} 题 · ${TYPE_NAME[q.type] || q.type}</em>`;
+    const pos = b.questions.findIndex(x => x.id === q.id) + 1;
+    const plain = String(q.question || '');
+    const cut = plain.length > 70 ? plain.slice(0, 70) + '…' : plain;
+    el.innerHTML = `${q.number ? '<b>' + q.number + '.</b> ' : ''}${cut}<em>第 ${pos} 题 · ${TYPE_NAME[q.type] || q.type} · 命中${f}</em>`;
     el.onclick = () => jumpToQuestion(q.id);
     list.appendChild(el);
   });
@@ -1887,6 +2146,43 @@ function startWrongReview() {
 function renderHabits() {
   $$('[data-habit]').forEach(el => el.classList.toggle('on', !!state.settings[el.dataset.habit]));
   $$('#vibrate-row .chip').forEach(el => el.classList.toggle('on', vibLevel() === el.dataset.vib));
+  $$('#wrongout-row .chip').forEach(el => el.classList.toggle('on', Number(el.dataset.wrongout) === Number(state.settings.wrongOut || 0)));
+}
+
+/* ---------- 我的页折叠 ---------- */
+const VIB_NAME = {off:'关', weak:'弱', mid:'中', strong:'强'};
+const QSIZE_NAME = {small:'小', standard:'标准', large:'大', xlarge:'特大'};
+const THEME_NAME = {dark:'深色', white:'白色', green:'绿色', blue:'蓝色', red:'红色', purple:'紫色'};
+function bindCollapsibles() {
+  $$('#screen-me .card.coll').forEach(card => {
+    const key = card.dataset.card;
+    const open = !!(state.settings.meOpen || {})[key];
+    card.classList.toggle('open', open);
+    const head = card.querySelector('.coll-head');
+    if (!head) return;
+    head.onclick = () => {
+      const on = !card.classList.contains('open');
+      card.classList.toggle('open', on);
+      state.settings.meOpen = state.settings.meOpen || {};
+      state.settings.meOpen[key] = on;
+      save();
+      if (on) renderMeSummaries();
+    };
+  });
+}
+function renderMeSummaries() {
+  const set = (k, t) => {
+    const el = document.querySelector('.card.coll[data-card="' + k + '"] .coll-sum');
+    if (el) el.textContent = t;
+  };
+  set('habit', `震动 ${VIB_NAME[vibLevel()] || '中'} · 错题${state.settings.wrongOut ? '连对 ' + state.settings.wrongOut + ' 次移出' : '不移出'}`);
+  const st = $('#study-time');
+  const avg = st ? String(st.textContent || '').split('·')[0].trim() : '';
+  set('data', avg || '用时 / 错因 / 复习');
+  set('look', `${THEME_NAME[state.settings.theme || 'dark'] || '深色'} · ${QSIZE_NAME[state.settings.qSize] || '标准'}字号`);
+  set('ai', aiReady() ? '已配置 · ' + (state.settings.ai || {}).model : '未配置');
+  set('tools', `${(state.banks || []).length} 个题库`);
+  set('about', 'v' + APP_VER + ' · GitHub');
 }
 
 
@@ -1937,6 +2233,38 @@ function startDueReview() {
 }
 
 /* ---------- 完成度地图 ---------- */
+/** 首页签名条带：整库压成 100 段，取该段平均「记忆温度」 */
+function renderHeatStrip(b) {
+  const strip = $('#heat-strip');
+  if (!strip || !b || !b.questions.length) return;
+  const qs = b.questions, n = qs.length, SEG = 100;
+  const key = b.id + '|' + n + '|' + dayStr(0);
+  if (strip.dataset.key === key) return;
+  strip.dataset.key = key;
+  const st = state.stats[b.id] || {};
+  const today = new Date(dayStr(0) + 'T00:00:00').getTime();
+  const per = n / SEG;
+  let html = '';
+  for (let s = 0; s < SEG; s++) {
+    const a2 = Math.floor(s * per), z = Math.min(n, Math.floor((s + 1) * per));
+    let sum = 0, cnt = 0;
+    for (let i = a2; i < z; i++) {
+      const s2 = st[qs[i].id];
+      if (!s2 || !s2.n) continue;
+      const age = Math.max(0, (today - new Date(dateStr(new Date(s2.ts || Date.now())) + 'T00:00:00').getTime()) / 86400000);
+      const iv = Math.max(1, s2.iv || 3);
+      sum += Math.max(0, Math.min(1, 1 - age / iv)); cnt++;
+    }
+    let cls = '';
+    if (cnt) {
+      const temp = sum / cnt;
+      cls = temp > 0.8 ? 'hot' : temp >= 0.55 ? 'warm' : temp >= 0.25 ? 'cool' : 'cold';
+    }
+    html += '<i class="' + cls + '"></i>';
+  }
+  strip.innerHTML = html;
+}
+
 /** 把题库画成温度格子（首页与弹层共用） */
 function fillMap(grid, b) {
   const st = state.stats[b.id] || {}, ans = state.answers[b.id] || {};
@@ -2015,16 +2343,16 @@ function fixPromptText() {
   });
   return `你是题库解析撰写助手。为下面 ${miss.length} 道题各写一段 60–150 字的中文解析：说明正确答案为什么对，必要时点出易错点。\n\n只输出 JSON 数组，不要任何解释、不要 markdown 代码块：\n[{"number":"题号","analysis":"解析正文"}]\n\n题目：\n${items.join('\n\n')}`;
 }
-function mergeAnalysis() {
-  const raw = ($('#fix-input').value || '').trim();
-  if (!raw) { toast('先粘贴 AI 返回的 JSON'); return; }
+function applyAnalysis(raw) {
+  raw = String(raw || '').trim();
+  if (!raw) return 0;
   let arr = null;
   try {
     const m = raw.match(/\[[\s\S]*\]/);
     arr = JSON.parse(m ? m[0] : raw);
-  } catch (e) { toast('JSON 解析失败'); return; }
-  if (!Array.isArray(arr)) { toast('需要是数组'); return; }
-  const b = bank(); if (!b) return;
+  } catch (e) { return -1; }
+  if (!Array.isArray(arr)) return -1;
+  const b = bank(); if (!b) return 0;
   const byNum = {}, byQ = {};
   b.questions.forEach(q => {
     if (q.number) byNum[String(q.number).trim()] = q;
@@ -2037,10 +2365,194 @@ function mergeAnalysis() {
     const q = (key && byNum[key]) || byQ[String(it.question || '').slice(0, 20)];
     if (q) { q.analysis = String(it.analysis).trim(); n++; }
   });
+  return n;
+}
+function mergeAnalysis() {
+  const raw = ($('#fix-input').value || '').trim();
+  if (!raw) { toast('先粘贴 AI 返回的 JSON'); return; }
+  const n = applyAnalysis(raw);
+  if (n < 0) { toast('JSON 解析失败'); return; }
   if (!n) { toast('没匹配上题目（检查 number 是否与题库一致）'); return; }
   saveBanks(); save(); renderSetup();
   $('#fix-sheet').classList.add('hidden');
   toast(`已补全 ${n} 题解析`);
+}
+
+/* ---------- 内置 AI 通道（OpenAI 兼容） ---------- */
+function openExternal(url) {
+  try {
+    if (window.NativeUI && window.NativeUI.openUrl) { window.NativeUI.openUrl(url); return; }
+  } catch (e) {}
+  const w = window.open(url, '_blank');
+  if (!w) { try { fallbackCopy(url); } catch (e) {} toast('链接已复制，用浏览器打开'); }
+}
+
+function aiConf() { return state.settings.ai || {}; }
+function aiReady() { const c = aiConf(); return !!(c.base && c.key && c.model); }
+function aiChat(messages, opts) {
+  const c = aiConf();
+  if (!aiReady()) return Promise.reject(new Error('还没配置 AI 接口'));
+  const url = String(c.base).replace(/\/+$/, '') + '/chat/completions';
+  const body = {model: c.model, messages: messages, temperature: 0.2};
+  if (opts) for (const k in opts) body[k] = opts[k];
+  return fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key},
+    body: JSON.stringify(body)
+  }).then(res => {
+    if (!res.ok) return res.text().then(t => Promise.reject(new Error('HTTP ' + res.status + ' ' + String(t).slice(0, 120))));
+    return res.json();
+  }).then(j => {
+    const ch = (j.choices && j.choices[0]) || {};
+    const txt = (ch.message && ch.message.content) || ch.text || '';
+    if (!txt) throw new Error('返回内容为空');
+    return txt;
+  });
+}
+function renderAI() {
+  const c = aiConf();
+  const base = $('#ai-base'), key = $('#ai-key'), model = $('#ai-model'), st = $('#ai-status');
+  if (!base) return;
+  if (document.activeElement !== base) base.value = c.base || '';
+  if (document.activeElement !== key) key.value = c.key || '';
+  if (document.activeElement !== model) model.value = c.model || '';
+  st.textContent = aiReady()
+    ? `已配置 · ${c.model} · 解析和举一反三都走这个接口`
+    : '未配置（不填也能用，但解析/举一反三要手动复制提示词）';
+}
+function saveAI() {
+  const c = {base: $('#ai-base').value.trim(), key: $('#ai-key').value.trim(), model: $('#ai-model').value.trim()};
+  state.settings.ai = c;
+  save(); renderAI();
+  toast(aiReady() ? '已保存 · AI 可用' : '已保存（信息不全，暂不可用）');
+}
+function testAI() {
+  saveAI();
+  if (!aiReady()) { toast('先把地址 / Key / 模型填全'); return; }
+  const st = $('#ai-status');
+  st.textContent = '测试中…';
+  aiChat([{role:'user', content:'只回复两个字：正常'}]).then(t => {
+    st.textContent = '连接正常 · ' + String(t).trim().slice(0, 40);
+    toast('连接正常');
+  }).catch(e => {
+    st.textContent = '连接失败：' + e.message;
+    toast('连接失败：' + e.message);
+  });
+}
+async function aiFillAnalysis() {
+  if (!aiReady()) { toast('先在「我的 → AI 接口」里填地址和 Key'); return; }
+  const st = $('#fix-status');
+  let done = 0, rounds = 0, miss = 0;
+  st.textContent = '准备中…';
+  while (rounds < 80) {
+    const left = missingAnalysis();
+    if (!left.length) break;
+    rounds++;
+    st.textContent = `AI 生成中… 第 ${rounds} 批 · 已完成 ${done} 题 · 还剩 ${left.length} 题`;
+    try {
+      const txt = await aiChat([{role:'user', content: fixPromptText()}]);
+      const n = applyAnalysis(txt);
+      if (n > 0) {
+        done += n; miss = 0;
+        saveBanks(); renderSetup();
+      } else {
+        miss++;
+        if (miss >= 2) { st.textContent = `AI 连续 ${miss} 次没解析出题目，已停止`; toast('AI 返回格式不对，换个模型试试'); return; }
+      }
+    } catch (e) {
+      st.textContent = '出错：' + e.message;
+      toast('AI 出错：' + e.message);
+      return;
+    }
+  }
+  save();
+  st.textContent = done ? `完成 · 本轮补了 ${done} 题解析（已保存）` : '没有需要补的解析';
+  toast(done ? `已补全 ${done} 题解析` : '解析已经是全的');
+}
+
+/* ---------- 变式题（AI 提示词闭环） ---------- */
+function openVar() {
+  const q = curQ();
+  if (!q || !session) { toast('先打开一道题'); return; }
+  const b = state.banks.find(x => x.id === session.bankId);
+  $('#var-sub').textContent = `依据第 ${q.number || '?'} 题 · 加入「${b ? b.name : '当前题库'}」末尾`;
+  $('#var-input').value = '';
+  $('#var-sheet').classList.remove('hidden');
+}
+function varPromptText() {
+  const q = curQ(); if (!q) return '';
+  const opts = (q.options || []).map(o => o.key + '.' + o.text).join(' | ');
+  return `你是命题助手。请依据下面这道题，另出 3 道考查同一知识点、但换情境或换问法的题，难度相当，不要照抄原题干。
+
+原题（第 ${q.number || '?'} 题，${TYPE_NAME[q.type] || q.type}）：
+${q.question}${opts ? '\n选项：' + opts : ''}
+正确答案：${(q.answer || []).join('、')}
+
+输出要求：
+1. 只输出 JSON 数组，不要解释、不要 markdown 代码块
+2. 每项字段：question（题干）、type（SINGLE / MULTIPLE / JUDGE）、options（单选多选必填，形如 [{"key":"A","text":"..."}]；判断题不要给 options）、answer（选项 key 数组；判断题写 "正确" 或 "错误"）、analysis（60-120 字解析，说明为什么对、易错在哪）
+3. 中文，题干不要带题号，不要重复原题
+
+示例：
+[{"question":"...","type":"JUDGE","answer":["正确"],"analysis":"..."}]`;
+}
+function applyVariants(raw) {
+  raw = String(raw || '').trim();
+  if (!raw) return 0;
+  let arr = null;
+  try {
+    const m = raw.match(/\[[\s\S]*\]/);
+    arr = JSON.parse(m ? m[0] : raw);
+  } catch (e) { return -1; }
+  if (!Array.isArray(arr) || !arr.length) return -1;
+  const b = state.banks.find(x => x.id === session.bankId); if (!b) return 0;
+  const src = curQ();
+  let maxN = 0;
+  b.questions.forEach(x => { const n = parseInt(x.number, 10); if (n > maxN) maxN = n; });
+  let n = 0;
+  arr.forEach(it => {
+    if (!it || !it.question) return;
+    const q = normalizeQ(it);
+    if (!q.question) return;
+    if (q.type !== 'SHORT' && (!q.answer || !q.answer.length)) return;
+    q.id = uid();
+    q.number = String(++maxN);
+    if (src) q.variantOf = src.id;
+    b.questions.push(q);
+    n++;
+  });
+  return n;
+}
+function mergeVariants() {
+  const raw = ($('#var-input').value || '').trim();
+  if (!raw) { toast('先粘贴 AI 返回的 JSON'); return; }
+  const n = applyVariants(raw);
+  if (n < 0) { toast('JSON 解析失败'); return; }
+  if (!n) { toast('没解析出有效题目（检查 question / answer）'); return; }
+  saveBanks(); save(); renderSetup();
+  $('#var-sheet').classList.add('hidden');
+  toast(`已加入 ${n} 道变式题 · 在题库末尾`);
+}
+async function aiVariants() {
+  const q = curQ();
+  if (!q || !session) { toast('先打开一道题'); return; }
+  if (!aiReady()) { openVar(); toast('先用「AI 接口」配好 Key，或复制提示词手动跑'); return; }
+  const btn = $('#btn-make-var');
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'AI 正在出题…'; btn.disabled = true; }
+  try {
+    const txt = await aiChat([{role:'user', content: varPromptText()}]);
+    const n = applyVariants(txt);
+    if (n > 0) {
+      saveBanks(); save(); renderSetup();
+      toast(`已加入 ${n} 道变式题 · 在题库末尾`);
+    } else {
+      toast('AI 返回的格式不对，换个模型再试');
+    }
+  } catch (e) {
+    toast('AI 出错：' + e.message);
+  }
+  if (btn) { btn.textContent = old; btn.disabled = false; }
 }
 
 /* ---------- 音效（Web Audio，无音频文件） ---------- */
@@ -2131,7 +2643,133 @@ function renderHesitation() {
   label.textContent = `犹豫曲线 · 最近 ${rs.length} 题 · 平均 ${lastAvg.toFixed(1)} 秒 · 慢 ${(max / 1000).toFixed(1)} 秒 / 快 ${(min / 1000).toFixed(1)} 秒`;
 }
 
-function renderAll() { renderHome(); renderSetup(); renderHabits(); renderStudy(); }
+
+/* ---------- 学习记录 ---------- */
+function dayStrFromTs(ts) {
+  return dateStr(new Date(ts || Date.now()));
+}
+function renderStats() {
+  const b = bank(); if (!b) return;
+  const ans = state.answers[b.id] || {};
+  const ids = Object.keys(ans);
+  let right = 0, wrong = 0;
+  ids.forEach(id => { ans[id].correct ? right++ : wrong++; });
+
+  // 1) 概览
+  const setTxt = (sel, v) => { const el = $(sel); if (el) el.textContent = v; };
+  setTxt('#st-total', String(ids.length));
+  setTxt('#st-rate', (right + wrong) ? Math.round(right / (right + wrong) * 100) + '%' : '—');
+  setTxt('#st-today', String(state.today.count || 0));
+  setTxt('#st-bank', `${b.name} · ${b.questions.length} 题 · 答对 ${right} · 答错 ${wrong}`);
+
+  // 2) 最近 7 天
+  const days = [];
+  const today = new Date(dayStr(0) + 'T00:00:00');
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    const key = dateStr(d);
+    let n = 0;
+    ids.forEach(id => { if (dayStrFromTs(ans[id].ts) === key) n++; });
+    days.push({key: key, n: n, label: (d.getMonth() + 1) + '/' + d.getDate()});
+  }
+  const maxN = Math.max.apply(null, days.map(d => d.n)) || 1;
+  const week = $('#st-week');
+  if (week) {
+    week.innerHTML = days.map(d => {
+      const h = Math.max(4, Math.round(d.n / maxN * 100));
+      return `<div class="wb"><i class="${d.n === maxN && d.n > 0 ? 'hi' : ''}" style="height:${h}%"></i><span>${d.label}</span></div>`;
+    }).join('');
+  }
+  const sum7 = days.reduce((n, d) => n + d.n, 0);
+  setTxt('#st-week-sum', `这 7 天共作答 ${sum7} 题 · 平均每天 ${Math.round(sum7 / 7)} 题`);
+
+  // 3) 连续天数
+  let streak = 0;
+  const byDay = {};
+  ids.forEach(id => { const k = dayStrFromTs(ans[id].ts); byDay[k] = (byDay[k] || 0) + 1; });
+  for (let i = 0; i < 365; i++) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    if (byDay[dateStr(d)]) streak++;
+    else if (i === 0) continue;      // 今天还没做不算断
+    else break;
+  }
+  setTxt('#st-streak', String(streak));
+
+  // 4) 复习队列（今天 / 1-3 天 / 4-7 天 / 7 天以后 / 未安排）
+  const st = state.stats[b.id] || {};
+  const t0 = dayStr(0);
+  const buckets = [0, 0, 0, 0, 0];
+  b.questions.forEach(q => {
+    const s2 = st[q.id];
+    if (!s2 || !s2.due) { if (!s2 || !s2.n) buckets[4]++; return; }
+    const diff = Math.round((new Date(s2.due + 'T00:00:00') - new Date(t0 + 'T00:00:00')) / 86400000);
+    if (diff <= 0) buckets[0]++;
+    else if (diff <= 3) buckets[1]++;
+    else if (diff <= 7) buckets[2]++;
+    else buckets[3]++;
+  });
+  const labels = ['今天', '1-3 天', '4-7 天', '更久', '未安排'];
+  const dueBars = $('#st-due-bars');
+  if (dueBars) {
+    dueBars.innerHTML = buckets.map((n, i) =>
+      `<div class="db ${i === 0 ? 'now' : ''}"><b>${n}</b><i></i><span>${labels[i]}</span></div>`).join('');
+  }
+  setTxt('#st-due', buckets[0] ? `今天有 ${buckets[0]} 题到期，点首页「继续练习」前先过一遍` : '今天没有到期的题，明天见');
+
+  // 5) 错因
+  const causes = {unknown: 0, misread: 0, guess: 0};
+  Object.keys(state.stats || {}).forEach(bid => {
+    const m = state.stats[bid] || {};
+    Object.keys(m).forEach(qid => {
+      const s2 = m[qid]; if (!s2 || !s2.cause) return;
+      Object.keys(causes).forEach(k => { causes[k] += s2.cause[k] || 0; });
+    });
+  });
+  const cTot = causes.unknown + causes.misread + causes.guess;
+  const causeBox = $('#st-cause');
+  if (causeBox) {
+    if (!cTot) {
+      causeBox.innerHTML = '<div class="muted small">还没有错因数据 —— 答错时点一下「不会 / 看错题 / 蒙的」就会统计在这里</div>';
+    } else {
+      const names = {unknown: '不会', misread: '看错题', guess: '蒙的'};
+      causeBox.innerHTML = Object.keys(causes).map(k => {
+        const pct = Math.round(causes[k] / cTot * 100);
+        return `<div class="cb"><span>${names[k]}</span><div class="track"><i style="width:${pct}%"></i></div><em>${pct}%</em></div>`;
+      }).join('');
+    }
+  }
+
+  // 6) 最近作答
+  const recent = ids.map(id => ({id: id, t: ans[id]})).sort((x, y) => (y.t.ts || 0) - (x.t.ts || 0)).slice(0, 20);
+  const box = $('#st-recent');
+  if (box) {
+    if (!recent.length) {
+      box.innerHTML = '<div class="muted small">还没有作答记录，去练几题吧</div>';
+    } else {
+      box.innerHTML = recent.map(r => {
+        const q = b.questions.find(x => x.id === r.id);
+        if (!q) return '';
+        const pos = b.questions.indexOf(q) + 1;
+        const sq = String(q.question || '').replace(/\s+/g, ' ').slice(0, 40);
+        return `<div class="rec-item"><i class="dotmark ${r.t.correct ? 'ok' : 'bad'}"></i>` +
+          `<span class="txt">${pos}. ${sq}</span><span class="when">${relTime(r.t.ts)}</span></div>`;
+      }).join('');
+    }
+  }
+  setTxt('#st-recent-sum', `共 ${ids.length} 条`);
+}
+
+function relTime(ts) {
+  if (!ts) return '';
+  const d = Math.floor((Date.now() - ts) / 1000);
+  if (d < 60) return '刚刚';
+  if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
+  if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
+  if (d < 86400 * 7) return Math.floor(d / 86400) + ' 天前';
+  return dayStrFromTs(ts).slice(5);
+}
+
+function renderAll() { renderHome(); renderSetup(); renderHabits(); renderStudy(); renderAI(); renderMeSummaries(); }
 
 /** 23 点后第一次打开，弹一句 */
 function maybeNight() {
