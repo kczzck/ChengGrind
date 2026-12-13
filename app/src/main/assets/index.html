@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>ChengGrind</title>
-<link rel="stylesheet" href="styles.css?v=86">
+<link rel="stylesheet" href="styles.css?v=98">
+<link rel="stylesheet" href="study.css?v=251">
 </head>
 <body>
 <div id="app">
@@ -62,6 +63,10 @@
       </div>
     </div>
 
+    <div class="card study-hub">
+      <button id="pl-home"><b id="pl-title">考试倒计时</b><span id="pl-task"></span><b>›</b></button>
+      <div class="study-links">
+<button id="pl-cal"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2"/></svg><span>学习日历</span></button><button id="pl-report"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V9"/></svg><span>学习报告</span></button><button id="pl-notes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg><span>刷题笔记</span></button><button id="pl-challenge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5v5c0 4-6 7-9 8-3-1-9-4-9-8V8zM12 8v5m0 3v.2"/></svg><span id="pl-hard">顽固错题</span></button></div></div>
     <div class="grid2">
       <button class="tile" data-go="wrong"><div class="tile-num" id="tile-wrong">0</div><div class="tile-label">错题本</div><div class="muted small">复习错题</div></button>
       <button class="tile" data-go="fav"><div class="tile-num" id="tile-fav">0</div><div class="tile-label">收藏夹</div><div class="muted small">查看收藏</div></button>
@@ -175,7 +180,7 @@
           <div class="q-progress-fill" id="q-progress-fill"></div>
           <span class="q-progress-text" id="q-progress-text">1 / 1000</span>
         </div>
-        <div class="q-tools">
+        <div class="q-tools"><button class="mini-link" id="focus-btn">专注</button>
           <button class="icon-btn" id="btn-fav" title="收藏">☆</button>
           <button class="icon-btn" id="btn-sheet" title="答题卡">≡</button>
           <button class="icon-btn" id="btn-skip" title="斩题">斩</button>
@@ -193,6 +198,11 @@
         <button class="chip tiny" data-conf="unsure">不确定</button>
       </div>
       <div class="options" id="q-options"></div>
+
+      <div class="btn-row short-judge hidden" id="short-judge">
+        <button class="btn ghost" id="short-wrong">✘ 没答对</button>
+        <button class="btn primary" id="short-right">✔ 答对了</button>
+      </div>
 
       <div class="btn-row action-row">
         <button class="btn ghost" id="btn-analysis">☰ 查看解析</button>
@@ -220,6 +230,7 @@
         <div class="answer-line" id="answer-line"></div>
         <div class="analysis-title">解析</div>
         <div class="analysis" id="analysis">暂无解析</div>
+        <div id="memo-inline" hidden></div><div class="btn-row" id="memo-actions"><button class="btn ghost" id="memo-write">写笔记</button><button class="btn ghost" id="memo-ai">✦ AI 口诀</button></div>
         <div class="ai-ana-row" id="ai-ana-row">
           <button class="ai-ana-btn" id="btn-ai-ana">✦ AI 生成解析</button>
         </div>
@@ -266,7 +277,28 @@
     </div>
 
     <div class="card">
-      <h3 class="section-title">一、支持的三种结构</h3>
+      <h3 class="section-title">一、让 AI 帮你整理题库</h3>
+      <p class="muted small">
+        把题库文件（Word / PDF / Excel / TXT / 网页复制的文字都行）连同下面这段提示词一起发给 AI（ChatGPT / DeepSeek / 豆包都行），
+        <b>让它直接产出一个 .json 文件</b>，保存到手机后用上面的「选择文件」导入，比手动复制粘贴更稳、也不容易截断。
+      </p>
+      <p class="muted small">
+        提示词里已经写明：只输出 JSON、必须能原样存成 .json 文件、题型怎么标、答案怎么写、判断题可省略选项、没有答案就留空。
+      </p>
+      <button class="btn primary" id="btn-copy-ai-prompt" style="margin-top:12px">复制提示词（让 AI 生成 .json 文件）</button>
+      <button class="btn ghost" id="btn-copy-ai-prompt-text" style="margin-top:10px">复制纯文本版（AI 不能产文件时用）</button>
+      <p class="muted small" style="margin-top:10px">
+        <b>能直接生成文件、用第一个按钮：</b>豆包、腾讯元宝、ChatGPT、通义千问（文件模式）、Kimi（探索版）。<br>
+        <b>只能吐文字、用第二个按钮：</b>DeepSeek 网页版、大部分没有文件功能的对话页——它给的是 JSON 文本，你复制保存成 <code>题库.json</code> 再导入。
+      </p>
+      <p class="muted small" style="margin-top:10px">
+        AI 输出常带 ```json 代码块或前后说明文字，本 App 会自动剥掉；中文引号、末尾逗号也会自动修正。
+        如果 AI 只给了文字、没给文件：把回复里那段 JSON 存成 <code>题库.json</code>，用「选择文件」导入即可。
+      </p>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">二、支持的三种结构</h3>
       <p class="muted small">导入页会自动识别，粘哪一种都行：</p>
       <div class="code-box">① 单题数组
 [ {题1}, {题2} ]
@@ -279,7 +311,7 @@
     </div>
 
     <div class="card">
-      <h3 class="section-title">二、每道题的字段</h3>
+      <h3 class="section-title">三、每道题的字段</h3>
       <table class="field-table">
         <tr><th>字段</th><th>必填</th><th>说明</th></tr>
         <tr><td>type</td><td>是</td><td>SINGLE 单选 / MULTIPLE 多选 / JUDGE 判断 / SHORT 简答</td></tr>
@@ -293,7 +325,7 @@
     </div>
 
     <div class="card">
-      <h3 class="section-title">三、四种题型示例</h3>
+      <h3 class="section-title">四、四种题型示例</h3>
       <div class="muted small">单选题</div>
       <div class="code-box">{"type":"SINGLE","number":"1","question":"SS4改型电力机车的轴列式是？",
  "options":[{"key":"A","text":"B0-B0"},{"key":"B","text":"2(B0-B0)"},
@@ -317,7 +349,7 @@
     </div>
 
     <div class="card">
-      <h3 class="section-title">四、常见错误</h3>
+      <h3 class="section-title">五、常见错误</h3>
       <p class="muted small">
         · 只能用英文双引号 " "，中文引号 “ ” 会解析失败<br>
         · 最后一个字段后不能留逗号<br>
@@ -328,7 +360,7 @@
     </div>
 
     <div class="card">
-      <h3 class="section-title">五、直接粘纯文本（免 AI）</h3>
+      <h3 class="section-title">六、直接粘纯文本（免 AI）</h3>
       <p class="muted small">不用 JSON 也行。按下面的排版粘进来，会自动识别并先给你看识别结果，确认后才入库：</p>
       <div class="code-box">1. SS4改型电力机车的轴列式是？
 A. B0-B0
@@ -352,22 +384,6 @@ D. 2(C0-C0)
     </div>
 
     <div class="card">
-      <h3 class="section-title">六、让 AI 帮你整理题库</h3>
-      <p class="muted small">
-        把题目原文（Word、PDF 文字、网页复制的都行）连同下面这段提示词一起发给 AI（ChatGPT / DeepSeek / 豆包都行），
-        让它输出 JSON，再粘到导入页即可。
-      </p>
-      <p class="muted small">
-        提示词里已经写明：只输出 JSON 数组、题型怎么标、答案怎么写、判断题可省略选项、没有答案就留空。
-      </p>
-      <button class="btn primary" id="btn-copy-ai-prompt" style="margin-top:12px">复制 AI 提示词</button>
-      <p class="muted small" style="margin-top:10px">
-        AI 输出常带 ```json 代码块或前后说明文字，本 App 会自动剥掉；中文引号、末尾逗号也会自动修正，
-        所以粘进来基本能直接用。实在解析不了会告诉你具体是哪一行出错。
-      </p>
-    </div>
-
-    <div class="card">
       <h3 class="section-title">七、导入之后</h3>
       <p class="muted small">
         成功会提示「新增「xxx」1000 题」并自动切换过去。<br>
@@ -385,7 +401,7 @@ D. 2(C0-C0)
     </div>
     <div class="warn-box">
       <span class="warn-icon">⚠️</span>
-      <span>千万不要用「问 AI」页去转换题库：那个 AI 只是轻量的答疑助手，做不了大批量整理，容易漏题、串题、格式错乱。导入题库请直接用下面的粘贴框或选择文件。</span>
+      <span>导入优先用下面的「粘贴题库」：JSON 直接导入，纯文本也能自动识别。<b>AI 智能导入是备用方案</b>——内置 AI 比较轻，大文件（尤其 PDF）又慢又容易卡，能用文件转好的 JSON 就别用它。</span>
     </div>
     <div class="card">
       <h3 class="section-title">粘贴题库</h3>
@@ -398,6 +414,23 @@ D. 2(C0-C0)
       </div>
       <div class="muted small" id="import-msg"></div>
       <button class="btn ghost" id="btn-open-guide" style="margin-top:12px">📖 查看格式说明</button>
+    </div>
+<div class="card">
+      <h3 class="section-title">✨ AI 智能导入</h3>
+      <p class="muted small">上传 PDF / Word / Excel / TXT / JSON，内置 AI 按本软件的题库结构整理、校验后直接导入；同时把标准 JSON 备份到「下载/ChengGrind」。</p>
+      <div class="btn-row">
+        <label class="btn primary file-btn">选择文件并转换<input type="file" id="aiimp-file" accept=".pdf,.docx,.xlsx,.xls,.txt,.md,.csv,.json" hidden></label>
+        <button class="btn ghost" id="aiimp-help">能转成什么样？</button>
+      </div>
+      <div class="muted small" id="aiimp-msg" style="margin-top:10px"></div>
+      <div class="aiimp-note">⚠️ 本软件很轻量：内置 AI 导入适合<b>小文件</b>（建议 1000 题以内、10 MB 以下）。<b>PDF 尤其慢、容易卡住</b>——大题库请先在电脑上转成 JSON，再用「粘贴题库 → 选择文件」导入。</div>
+      <div class="aiimp-prog hidden" id="aiimp-prog">
+        <div class="aiimp-bar"><i id="aiimp-fill"></i></div>
+        <div class="aiimp-row">
+          <span class="muted small" id="aiimp-pct">准备中…</span>
+          <button class="btn ghost aiimp-cancel" id="aiimp-cancel">取消导入</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -414,6 +447,7 @@ D. 2(C0-C0)
       </div>
       <div class="theme-swatches" id="theme-row">
         <button class="swatch" data-theme="dark" aria-label="深色"><i style="background:#16213A"></i></button>
+        <button class="swatch" data-theme="paper" aria-label="护眼"><i style="background:#EED7A8">护</i></button>
         <button class="swatch" data-theme="white" aria-label="白色"><i style="background:#F4F6FB"></i></button>
         <button class="swatch" data-theme="green" aria-label="绿色"><i style="background:#22C58B"></i></button>
         <button class="swatch" data-theme="blue" aria-label="蓝色"><i style="background:#4A83FF"></i></button>
@@ -454,6 +488,19 @@ D. 2(C0-C0)
         <button class="chip" data-wrongout="5">5 次</button>
       </div>
       <div class="hint-body" style="margin-top:10px">在「错题复习」里连续答对这么多次，这题就从错题本移出；作答历史、正确率都保留，中途答错重新计数。</div>
+      <div class="muted small sub-title">选项顺序</div>
+      <div class="chip-grid c2" id="opt-shuffle-row">
+        <button class="chip on" data-optorder="fixed">按题库顺序</button>
+        <button class="chip" data-optorder="shuffle">每次乱序</button>
+      </div>
+      <div class="hint-body">乱序只打乱选项的显示位置（会重新标 A/B/C/D），答案判定不变，专门防「记住 B 在第 3 个」。</div>
+      <div class="muted small sub-title">每日目标（题）</div>
+      <div class="chip-grid c4" id="goal-row">
+        <button class="chip" data-goal="20">20</button>
+        <button class="chip on" data-goal="50">50</button>
+        <button class="chip" data-goal="80">80</button>
+        <button class="chip" data-goal="120">120</button>
+      </div>
     </div>
 
     <div class="card coll" data-card="data">
@@ -529,6 +576,9 @@ D. 2(C0-C0)
 
     <div class="card coll" data-card="tools">
       <button class="coll-head" data-coll="tools"><span class="coll-title">功能与档案</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <button class="row-item" id="me-backup"><span>导出完整备份</span><em>题库 + 记录 + 设置</em></button>
+      <button class="row-item" id="me-restore-file"><span>从备份恢复</span><em>选 .json 文件</em></button>
+      <input type="file" id="restore-file" accept=".json,application/json" hidden>
       <button class="row-item" id="me-clear-one"><span>清除本库作答记录</span><em>题目保留</em></button>
       <button class="row-item" id="me-rename-bank"><span>重命名当前题库</span><em>改个好认的名字</em></button>
       <button class="row-item" id="me-delete-bank"><span>删除当前题库</span><em>连题目一起删</em></button>
@@ -867,6 +917,25 @@ D. 2(C0-C0)
     </div>
   </div>
 </div>
-<script src="app.js?v=86"></script>
+<!-- AI 导入结果说明 -->
+  <div class="sheet hidden" id="aiimp-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2 id="aiimp-title">AI 导入完成</h2>
+        <div class="muted small" id="aiimp-sub">已导入题库并生成 JSON 备份</div>
+      </div>
+      <div id="aiimp-body" class="muted small"></div>
+      <button class="btn primary" id="aiimp-close">知道了</button>
+    </div>
+  </div>
+
+<div class="sheet hidden study-modal" id="memo-sheet"><div class="sheet-card"></div></div>
+<div class="sheet hidden study-modal" id="plan-sheet"><div class="sheet-card"></div></div>
+<div class="sheet hidden study-modal" id="insights-sheet"><div class="sheet-card"></div></div>
+<script src="plan.js?v=251"></script>
+<script src="reading.js?v=251"></script>
+<script src="memo.js?v=251"></script>
+<script src="insights.js?v=251"></script>
+<script src="app.js?v=251"></script>
 </body>
 </html>

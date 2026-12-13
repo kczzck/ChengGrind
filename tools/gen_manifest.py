@@ -21,6 +21,7 @@ ATTR_IDS = {
     'targetSdkVersion': 0x01010270,
     'allowBackup': 0x01010280,
     'usesCleartextTraffic': 0x010104ec,
+    'maxSdkVersion': 0x01010271,
 }
 
 pool = StringPool()
@@ -70,14 +71,17 @@ nodes = [
     Node('ns', 1, prefix=PREFIX, uri=URI),
     start('manifest', [
         plain_attr('package', PKG),
-        attr('versionCode', 61, 0x10),
-        attr('versionName', '2.2.9'),
+        attr('versionCode', 73, 0x10),
+        attr('versionName', '2.5.0'),
     ]),
     start('uses-sdk', [attr('minSdkVersion', 26, 0x10), attr('targetSdkVersion', 34, 0x10)]),
     end('uses-sdk'),
     start('uses-permission', [attr('name', 'android.permission.VIBRATE')]),
     end('uses-permission'),
     start('uses-permission', [attr('name', 'android.permission.INTERNET')]),
+    end('uses-permission'),
+    start('uses-permission', [attr('name', 'android.permission.WRITE_EXTERNAL_STORAGE'),
+                              attr('maxSdkVersion', 28, 0x10)]),
     end('uses-permission'),
     start('application', [
         attr('label', LABEL),

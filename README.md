@@ -2,7 +2,7 @@
 
 **纯本地、离线、无广告的 Android 刷题 App**。单选 / 多选 / 判断 / 简答，答题卡、错题本、收藏夹、模拟考试、逐题正确率，题库自己导入。
 
-**v2.2 起内置 AI**：可以接入你自己的大模型接口（OpenAI 兼容），答完题直接问「为什么」，题库缺解析一次补齐，还能让 AI 出一批同考点的变式题。**不填 Key 就完全不联网**，所有数据仍然只留在本机。
+**v2.5.0** 新增按题库制定的考试计划、顽固错题专项练习、学习日历与报告。答题时可以开启专注模式，调整字号，切换米黄色护眼主题。解析下方可以写笔记，也可以用自选的 AI 接口生成记忆口诀。 [查看更新日志](CHANGELOG.md)
 
 [![Release](https://img.shields.io/github/v/release/kczzck/ChengGrind?label=release&color=4f7cff)](https://github.com/kczzck/ChengGrind/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/kczzck/ChengGrind/total?color=4f7cff)](https://github.com/kczzck/ChengGrind/releases)
@@ -35,7 +35,7 @@
 - 最低系统：Android 8.0（minSdk 26），targetSdk 34
 - 应用名：ChengGrind
 - 技术栈：一个 Activity + WebView，界面用 HTML/CSS/JS 写在 `assets/` 里，数据存本地文件（`files/store_*.json`）
-- 权限只有 VIBRATE（震动）和可选的 INTERNET（AI 接口）；不填 Key 不会发出任何请求
+- 使用震动和网络权限。Android 8–9 另声明外部存储写入权限，用于导出文件。
 
 ## 导入题库
 
@@ -86,9 +86,14 @@
 
 ```
 app/src/main/java/com/minis/chenggrind/MainActivity.java  WebView 宿主 + 原生文件存储桥 + 图标自检
-app/src/main/assets/index.html                          界面结构（四个标签页 + 各面板）
+app/src/main/assets/index.html                          界面结构（五个标签页 + 各面板）
 app/src/main/assets/styles.css                          深色主题样式
-app/src/main/assets/app.js                              全部业务逻辑（题库/作答/统计/导入）
+app/src/main/assets/app.js                              核心业务逻辑（题库/作答/统计/导入）
+app/src/main/assets/plan.js                             备考计划、顽固错题与专项练习
+app/src/main/assets/insights.js                         学习日历与报告
+app/src/main/assets/memo.js                             笔记和 AI 口诀
+app/src/main/assets/reading.js                          字号及专注模式
+app/src/main/assets/study.css                           学习工具和护眼主题样式
 app/src/main/assets/banks.js                            内置题库（本仓库为空，自行放题）
 app/src/main/res/drawable/ic_launcher.png               应用图标
 tools/gen_manifest.py                                   生成二进制 AndroidManifest.xml
@@ -159,12 +164,20 @@ B. 选项二
 
 - 题库：`<app>/files/store_chenggrind_banks_v1.json`
 - 作答/统计/设置：`<app>/files/store_chenggrind_state_v1.json`
-- 不采集、不上传任何数据。只有你主动配置了 AI 接口并提问时，才会把「问题本身 + 当前题目」发给你指定的那个接口；地址和 Key 都只存在本机。
+- 离线练习无需联网。使用 AI 时，应用会将相应题目、会话内容或导入文件中提取的文本发给你配置的服务。完整备份含接口设置与聊天记录，请勿公开分享。
 
 ## 许可
 
 MIT，见 LICENSE。题干内容由使用者自行提供，仓库不附带任何第三方题库。
 ## 发布记录
+
+### [v2.5.0 · 备考计划与学习报告](CHANGELOG.md)
+
+新增学习计划、顽固错题本、日历、报告、笔记、AI 口诀、字号滑块、护眼主题和专注模式。修复复习时提前显示答案、错题移出后完成度下降等问题。
+
+### v2.2.9
+
+支持生成并预览单题 AI 解析，可在编辑页删除题目。
 
 ### v2.2.8（重大更新：内置 AI）
 

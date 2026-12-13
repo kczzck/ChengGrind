@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private long lastBack = 0;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -126,7 +127,18 @@ public class MainActivity extends Activity {
                     } catch (Throwable ignored) {
                     }
                     int topCss = Math.round(top / d);
-                    web.evaluateJavascript("window.__SAFE_TOP='" + topCss + "px';window.__KB=" + css +
+                    int bottom = 0;
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            bottom = ins.getInsets(android.view.WindowInsets.Type.systemBars()).bottom;
+                        } else {
+                            bottom = ins.getSystemWindowInsetBottom();
+                            if (ime > 0 && bottom > ime) bottom -= ime;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    int bottomCss = Math.round(bottom / d);
+                    web.evaluateJavascript("window.__SAFE_TOP='" + topCss + "px';window.__SAFE_BOTTOM='" + bottomCss + "px';window.__KB=" + css +
                         ";if(window.applyInsets)applyInsets();if(window.syncKbd)syncKbd();", null);
                     return ins;
                 }
@@ -134,14 +146,15 @@ public class MainActivity extends Activity {
         }
         web.addJavascriptInterface(new Store(this), "NativeStore");
         web.addJavascriptInterface(new Bars(this), "NativeUI");
-        if (android.os.Build.VERSION.SDK_INT >= 19) {
+        if (android.os.Build.VERSION.SDK_INT >= 19
+                && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
         }
         try {
             web.clearCache(true);
         } catch (Throwable ignored) {
         }
-        web.loadUrl("file:///android_asset/index.html?v=1.0.11");
+        web.loadUrl("file:///android_asset/index.html?v=2.4.9");
         probeIcon();
         setContentView(web, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -154,6 +167,7 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 try {
+                    if (new java.io.File(getFilesDir(), "icon_check.png").exists()) return;
                     android.graphics.drawable.Drawable d =
                             getPackageManager().getApplicationIcon(getPackageName());
                     int w = d.getIntrinsicWidth(), h = d.getIntrinsicHeight();
@@ -200,11 +214,30 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) {
-            web.goBack();
-            return;
+        if (web == null) { super.onBackPressed(); return; }
+        // 交回前端：先关弹层 → 回上一级页面 → 首页双击退出（前端返回 "true" 表示已处理）
+        try {
+            web.evaluateJavascript(
+                    "(function(){try{return window.__onBack?String(window.__onBack()):'nojs';}catch(e){return 'err';}})()",
+                    new ValueCallback<String>() {
+                        @Override public void onReceiveValue(String v) {
+                            if (v != null && v.indexOf("true") >= 0) return;
+                            long now = System.currentTimeMillis();
+                            if (now - lastBack < 2000) { finish(); return; }
+                            lastBack = now;
+                            web.evaluateJavascript("window.__toast?window.__toast('再按一次退出'):null", null);
+                        }
+                    });
+        } catch (Throwable t) {
+            super.onBackPressed();
         }
-        super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        // 退到后台前把防抖中的作答记录落盘
+        try { if (web != null) web.evaluateJavascript("window.flushSave&&window.flushSave()", null); } catch (Throwable ignored) {}
+        super.onPause();
     }
 
     /** 主题切换时同步状态栏/导航栏颜色 */
@@ -243,6 +276,42 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** AI 导入后把标准 JSON 备份到「下载/ChengGrind/」，返回落盘位置描述 */
+        @android.webkit.JavascriptInterface
+        public String saveToDownload(String fileName, String content) {
+            try {
+                byte[] bytes = content.getBytes("UTF-8");
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues cv = new android.content.ContentValues();
+                    cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                    cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                            android.os.Environment.DIRECTORY_DOWNLOADS + "/ChengGrind");
+                    android.net.Uri uri = act.getContentResolver()
+                            .insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) return "";
+                    java.io.OutputStream os = act.getContentResolver().openOutputStream(uri);
+                    if (os == null) return "";
+                    os.write(bytes);
+                    os.flush();
+                    os.close();
+                    return "下载/ChengGrind/" + fileName;
+                }
+                java.io.File dir = new java.io.File(
+                        android.os.Environment.getExternalStoragePublicDirectory(
+                                android.os.Environment.DIRECTORY_DOWNLOADS), "ChengGrind");
+                if (!dir.exists() && !dir.mkdirs()) return "";
+                java.io.File f = new java.io.File(dir, fileName);
+                java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+                out.write(bytes);
+                out.flush();
+                out.close();
+                return f.getAbsolutePath();
+            } catch (Throwable t) {
+                return "";
+            }
+        }
+
         /** 退出 App（深夜弹窗「睡了」） */
         @android.webkit.JavascriptInterface
         public void exitApp() {
@@ -277,6 +346,17 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        /** 删除某个存储文件（清理旧快照用） */
+        @android.webkit.JavascriptInterface
+        public boolean remove(String key) {
+            java.io.File f = new java.io.File(ctx.getFilesDir(), "store_" + key + ".json");
+            java.io.File tmp = new java.io.File(ctx.getFilesDir(), "store_" + key + ".tmp");
+            boolean ok = true;
+            try { if (f.exists()) ok = f.delete(); } catch (Throwable t) { ok = false; }
+            try { if (tmp.exists()) tmp.delete(); } catch (Throwable ignored) {}
+            return ok;
         }
 
         @android.webkit.JavascriptInterface

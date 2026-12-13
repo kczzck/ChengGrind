@@ -1,7 +1,7 @@
 /* ChengGrind · 本地离线刷题 App
  * 答题逻辑：单选/判断点选即判；多选/简答手动提交；本题重练/整库重练当场生效。
  */
-const APP_VER = '2.2.9';
+const APP_VER = '2.5.0';
 const LS_KEY = 'chenggrind_state_v1';
 const LEGACY_KEYS = ['shiroha_new_state_v1'];
 const LS_BANKS = 'chenggrind_banks_v1';
@@ -24,7 +24,9 @@ const Store = {
     try { localStorage.setItem(k, v); return true; } catch (e) { return false; }
   },
   del(k) {
-    try { if (this.native) window.NativeStore.save(k, ''); } catch (e) {}
+    let done = false;
+    try { if (this.native && window.NativeStore.remove) done = window.NativeStore.remove(k); } catch (e) {}
+    try { if (this.native && !done) window.NativeStore.save(k, ''); } catch (e) {}
     try { localStorage.removeItem(k); } catch (e) {}
   }
 };
@@ -37,7 +39,7 @@ let state = {
   favorites: {},        // {qid:true}
   today: {date:'', count:0},
   settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', sound: true, combo: true, confidence: true, hesitation: true, wrongOut: 2, negHl: true, ai: {base:'', key:'', model:''}, theme: 'dark', qColor: 'default', optColor: 'default'},
-  stats: {},
+  stats: {}, notes:{}, journal:{}, plans:{},
   chats: [],
   activeChatId: ''
 };
@@ -49,21 +51,21 @@ let ui = {showAnalysis:false, sheetOpen:false, aiDraft:null, aiLoading:false};
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const uid = () => 'q_' + Math.random().toString(36).slice(2, 10);
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => dateStr(new Date()); // 必须用本地日期：toISOString 是 UTC，中国时区会在早上 8 点“换日”
 const TYPE_NAME = {SINGLE:'单选题', MULTIPLE:'多选题', JUDGE:'判断题', SHORT:'简答题', BLANK:'填空题', CLOZE:'完形填空'};
 
 function bank() { return state.banks.find(b => b.id === state.activeBankId) || state.banks[0]; }
-function answersOf(bid) { state.answers[bid] = state.answers[bid] || {}; return state.answers[bid]; }
+function answersOf(bid) { if(bid===WRONG_SCOPE&&session?.temp)return session.temp; state.answers[bid] = state.answers[bid] || {}; return state.answers[bid]; }
 /** 当前会话写入哪套作答记录：收藏夹单独一套，默认未作答 */
 function scopeOf(session) { return (session && session.scope) ? session.scope : (session ? session.bankId : state.activeBankId); }
 function wrongList(bid) {
   const b = state.banks.find(x => x.id === bid); const a = state.answers[bid] || {};
-  return (b ? b.questions : []).filter(q => a[q.id] && !a[q.id].correct).map(q => q.id);
+  return (b ? b.questions : []).filter(q => a[q.id] && !a[q.id].correct && !a[q.id].cleared).map(q => q.id);
 }
 function counts(bid) {
-  const a = state.answers[bid] || {}; let right = 0, wrong = 0;
-  for (const k in a) { if (a[k].correct) right++; else wrong++; }
-  return {right, wrong, done: right + wrong};
+  const a = bid===WRONG_SCOPE ? answersOf(bid) : state.answers[bid] || {}; let right = 0, wrong = 0;
+  for (const k in a) { if (a[k].correct) right++; else if(!a[k].cleared) wrong++; }
+  return {right, wrong, done: Object.keys(a).length};
 }
 
 function answerCount(ans) {
@@ -72,8 +74,26 @@ function answerCount(ans) {
   } catch (e) { return 0; }
 }
 
+let __saveTimer = null, __saveDirty = false;
+/** 记录变更：250ms 内的多次作答合并成一次写盘，避免每题全量 JSON + fsync */
 function save() {
+  __saveDirty = true;
+  if (__saveTimer) return;
+  __saveTimer = setTimeout(() => { __saveTimer = null; flushSave(); }, 250);
+}
+function flushSave() {
+  if (__saveTimer) { clearTimeout(__saveTimer); __saveTimer = null; }
+  if (!__saveDirty) return;
+  __saveDirty = false;
+  saveNow();
+}
+window.addEventListener('pagehide', flushSave);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
+try { window.flushSave = flushSave; } catch (e) {}
+
+function saveNow() {
   // 只存轻量状态：题库单独存，避免每次作答都重写 1MB+ 的题库导致超配额
+  ensureToday();
   try {
     const light = {
       activeBankId: state.activeBankId,
@@ -82,7 +102,7 @@ function save() {
       favorites: state.favorites,
       today: state.today,
       settings: state.settings,
-      stats: state.stats,
+      stats: state.stats, notes:state.notes, journal:state.journal, plans:state.plans,
       recent: (state.recent || []).slice(-60),
       activeChatId: state.activeChatId || '',
       chats: (state.chats || []).map(c => ({id:c.id, title:c.title, ts:c.ts, msgs:(c.msgs||[]).slice(-40)})).slice(0, 20)
@@ -109,6 +129,73 @@ function saveBanks() {
     console.log('save banks failed', e);
     toast('题库太大存不下，请删除多余题库');
   }
+}
+
+/** 本地日期变了就重置今日计数（App 挂后台过夜也不会串） */
+function ensureToday() {
+  const d = todayStr();
+  if (!state.today || state.today.date !== d) state.today = {date: d, count: 0};
+}
+
+/** 迁移完成后的旧文件清理：老 shiroha_* 快照有 600KB+，确认新键都在就删掉 */
+function cleanupLegacy() {
+  try {
+    if (Store.get(LS_KEY) && Store.get(LS_BANKS)) {
+      LEGACY_KEYS.concat(LEGACY_BANKS, LEGACY_PREV).forEach(k => { try { Store.del(k); } catch (e) {} });
+    }
+  } catch (e) {}
+}
+
+/** 完整备份对象：题库 + 全部作答记录 + 设置 */
+function backupObject() {
+  return {
+    app: 'ChengGrind', version: APP_VER, exportedAt: new Date().toISOString(),
+    banks: state.banks,
+    data: {
+      activeBankId: state.activeBankId, answers: state.answers, progress: state.progress,
+      favorites: state.favorites, today: state.today, settings: state.settings,
+      stats: state.stats, notes:state.notes, journal:state.journal, plans:state.plans, recent: state.recent, chats: state.chats, activeChatId: state.activeChatId
+    }
+  };
+}
+
+function exportBackup() {
+  flushSave();
+  const name = 'chenggrind-backup-' + dateStr(new Date()) + '.json';
+  const txt = JSON.stringify(backupObject());
+  let where = '';
+  try { if (window.NativeUI && window.NativeUI.saveToDownload) where = window.NativeUI.saveToDownload(name, txt) || ''; } catch (e) {}
+  if (where) { toast('已备份到 ' + where); return; }
+  try { fallbackCopy(txt); } catch (e) { toast('备份失败'); }
+}
+
+function restoreFromText(txt) {
+  let d = null;
+  try { d = JSON.parse(String(txt || '')); } catch (e) { toast('不是有效的 JSON 文件'); return; }
+  const banks = (d && Array.isArray(d.banks)) ? d.banks : (Array.isArray(d) ? d : null);
+  if (!banks || !banks.length) { toast('这个文件里没有题库'); return; }
+  const data = (d && d.data) || {};
+  askConfirm('用备份覆盖当前数据？现有题库、作答记录和设置都会被替换（备份含 ' + banks.length + ' 个题库）。', () => {
+    try {
+      state.banks = banks.map(normalizeBank);
+      session=null;['notes','journal','plans'].forEach(k=>{state[k]=data[k]||{}});
+      ['activeBankId','answers','progress','favorites','today','settings','stats','recent','chats','activeChatId'].forEach(k => {
+        if (data[k] !== undefined) state[k] = data[k];
+      });
+      if (!state.banks.some(b => b.id === state.activeBankId)) state.activeBankId = state.banks[0].id;
+      if (!state.settings) state.settings = {};
+      if (state.settings.shuffleOpt === undefined) state.settings.shuffleOpt = false;
+      if (!state.settings.dailyGoal) state.settings.dailyGoal = 50;
+      ensureToday();
+      saveBanks();
+      save();
+      flushSave();
+      toast('恢复完成，正在重载…');
+      setTimeout(() => location.reload(), 500);
+    } catch (e) {
+      toast('恢复失败：' + e.message);
+    }
+  });
 }
 
 function bankQuestionTotal() {
@@ -202,6 +289,8 @@ async function boot() {
     } catch (e) { console.log('seed failed', e); }
   }
   ensureBanks();
+  cleanupLegacy();
+  ensureToday();
   if (!state.banks.length) state.banks.push(normalizeBank({id:'bank_empty', name:'空题库', questions:[]}));
   if (!state.activeBankId) state.activeBankId = state.banks[0].id;
   if (state.today.date !== todayStr()) { state.today = {date: todayStr(), count: 0}; }
@@ -222,6 +311,8 @@ async function boot() {
   if (state.settings.hesitation === undefined) state.settings.hesitation = true;
   if (state.settings.wrongOut === undefined) state.settings.wrongOut = 2;
   if (state.settings.negHl === undefined) state.settings.negHl = true;
+  if (state.settings.shuffleOpt === undefined) state.settings.shuffleOpt = false;
+  if (!state.settings.dailyGoal) state.settings.dailyGoal = 50;
   if (!state.settings.ai) state.settings.ai = {base:'', key:'', model:''};
   if (!Array.isArray(state.recent)) state.recent = [];
   if (!Array.isArray(state.chats)) state.chats = [];
@@ -229,6 +320,7 @@ async function boot() {
   if (!state.settings.theme) state.settings.theme = 'dark';
   if (!state.settings.qColor) state.settings.qColor = 'default';
   if (!state.settings.optColor) state.settings.optColor = 'default';
+  Reading.init();Plan.init();Memo.init();
   bindUI();
   applyTheme();
   applyInsets();
@@ -284,7 +376,9 @@ function guessType(q) {
 }
 
 /* ---------- 导航 ---------- */
+let __curTab = 'home';
 function go(tab) {
+  __curTab = tab;
   $$('.screen').forEach(s => s.classList.remove('on'));
   const map = {home:'#screen-home', setup:'#screen-setup', practice:'#screen-practice', import:'#screen-import', me:'#screen-me', guide:'#screen-guide', stats:'#screen-stats', chat:'#screen-chat'};
   $(map[tab]).classList.add('on');
@@ -294,13 +388,74 @@ function go(tab) {
   if (tab === 'setup') renderSetup();
   if (tab === 'stats') renderStats();
   if (tab === 'chat') renderChat();
+  Reading.refresh();
 }
+
+/* ---------- 返回键：先关弹层 → 回上一级 → 双击退出 ---------- */
+const SHEET_CLOSERS = {
+  'confirm-sheet': () => closeConfirm(false),
+  'rename-sheet': () => closeRename(false),
+  'qedit-sheet': () => { qeditTarget = null; $('#qedit-sheet').classList.add('hidden'); },
+  'preview-sheet': () => { window._pendingBank = null; $('#preview-sheet').classList.add('hidden'); },
+  'exam-sheet': () => $('#exam-sheet').classList.add('hidden'),
+  'bank-sheet': () => $('#bank-sheet').classList.add('hidden'),
+  'search-sheet': () => closeSearch(),
+  'fav-sheet': () => closeFav(),
+  'map-sheet': () => $('#map-sheet').classList.add('hidden'),
+  'fix-sheet': () => $('#fix-sheet').classList.add('hidden'),
+  'chat-hist-sheet': () => $('#chat-hist-sheet').classList.add('hidden'),
+  'var-sheet': () => $('#var-sheet').classList.add('hidden'),
+  'aiimp-sheet': () => $('#aiimp-sheet').classList.add('hidden'),
+  'sheet': () => closeSheet(),
+  'night-pop': () => $('#night-pop').classList.add('hidden')
+};
+/** 找当前最上层还开着的弹层（按 z-index，同层取 DOM 靠后的） */
+function topSheet() {
+  let best = null, bz = -1;
+  $$('.sheet:not(.hidden), .night-mask:not(.hidden)').forEach(el => {
+    const z = parseInt(getComputedStyle(el).zIndex, 10);
+    const zz = isNaN(z) ? 0 : z;
+    if (zz >= bz) { bz = zz; best = el; }
+  });
+  return best;
+}
+let __backTs = 0;
+window.__onBack = function () {
+  flushSave();
+  const el = topSheet();
+  if (el) {
+    const f = SHEET_CLOSERS[el.id];
+    try { if (f) f(); else el.classList.add('hidden'); } catch (e) { console.log('back close failed', e); }
+    return true;
+  }
+  if (__curTab === 'practice') {
+    if (session && session.mode === 'exam' && !session.examSubmitted) {
+      askConfirm('退出本次考试？已选的答案不会保存。', () => { session = null; go('home'); });
+      return true;
+    }
+    go('setup');
+    return true;
+  }
+  if (__curTab === 'guide') { go('me'); return true; }
+  if (__curTab !== 'home') { go('home'); return true; }
+  const now = Date.now();
+  if (now - __backTs < 2000) {
+    __backTs = 0;
+    try { if (window.NativeUI && window.NativeUI.exitApp) { window.NativeUI.exitApp(); return true; } } catch (e) {}
+    toast('退出');
+    return true;
+  }
+  __backTs = now;
+  toast('再按一次退出');
+  return true;
+};
 
 /* ---------- 首页 ---------- */
 const Q_SIZE = {small: '18px', standard: '22px', large: '26px', xlarge: '30px'};
 const OPT_SIZE = {small: '15px', standard: '18px', large: '21px'};
 
 const THEME_BARS = {
+  paper:{bar:'#F5EBD5',nav:'#FFF8E9'},
   dark:   {bar: '#0E1526', nav: '#0B1220'},
   white:  {bar: '#F4F6FB', nav: '#FFFFFF'},
   green:  {bar: '#08150F', nav: '#071310'},
@@ -313,7 +468,7 @@ function applyTheme() {
   const th = (state.settings && state.settings.theme) || 'dark';
   if (th === 'dark') document.body.removeAttribute('data-theme');
   else document.body.setAttribute('data-theme', th);
-  const NAMES = {dark:'深色', white:'白色', green:'绿色', blue:'蓝色', red:'红色', purple:'紫色'};
+  const NAMES = {paper:'护眼',dark:'深色', white:'白色', green:'绿色', blue:'蓝色', red:'红色', purple:'紫色'};
   const cur = $('#theme-cur'); if (cur) cur.textContent = NAMES[th] || '深色';
   const bars = THEME_BARS[th] || THEME_BARS.dark;
   try { if (window.NativeUI && window.NativeUI.setBars) window.NativeUI.setBars(bars.bar, bars.nav); } catch (e) {}
@@ -324,9 +479,11 @@ let __vhBase = window.innerHeight;
 function syncKbd() {
   const h = window.innerHeight;
   if (h > __vhBase) __vhBase = h;
-  const kb = Math.max(Number(window.__KB || 0), Math.max(0, __vhBase - h));
+  const shrink = Math.max(0, __vhBase - h);          // 窗口真的被压缩了多少（adjustResize）
+  const kb = Math.max(Number(window.__KB || 0), shrink); // 键盘实际高度（来自原生 insets 或窗口差）
   const on = kb > 120;
   document.documentElement.style.setProperty('--kb', (on ? kb : 0) + 'px');
+  document.documentElement.style.setProperty('--vt', (on ? shrink : 0) + 'px');
   document.body.classList.toggle('kbd', on);
 }
 window.addEventListener('resize', syncKbd);
@@ -354,7 +511,7 @@ function applyAppearance() {
   else document.documentElement.style.removeProperty('--opt-color');
   document.documentElement.style.setProperty('--q-size', Q_SIZE[st.qSize] || Q_SIZE.standard);
   document.documentElement.style.setProperty('--opt-size', OPT_SIZE[st.optSize] || OPT_SIZE.standard);
-  document.body.classList.toggle('compact', !!st.compact);
+  document.body.classList.toggle('compact', !!st.compact);Reading.refresh();
 }
 
 function renderAppearance() {
@@ -365,7 +522,7 @@ function renderAppearance() {
   const occ = $('#opt-color-cur'); if (occ) occ.textContent = COLOR_NAME[st.optColor || 'default'];
   $$('#q-size-row .chip').forEach(el => el.classList.toggle('on', (st.qSize || 'standard') === el.dataset.qsize));
   $$('#opt-size-row .chip').forEach(el => el.classList.toggle('on', (st.optSize || 'standard') === el.dataset.optsize));
-  $$('#opt-compact-row .chip').forEach(el => el.classList.toggle('on', String(st.compact ? 1 : 0) === el.dataset.compact));
+  $$('#opt-compact-row .chip').forEach(el => el.classList.toggle('on', String(st.compact ? 1 : 0) === el.dataset.compact));Reading.refresh();
 }
 
 function renderStore() {
@@ -377,7 +534,9 @@ function renderStore() {
 }
 
 function renderHome() {
+  ensureToday();
   renderStore();
+  Plan.refresh();
   renderAppearance();
   const b = bank(); if (!b) return;
   const {wrong, done} = counts(b.id);
@@ -537,6 +696,9 @@ function submitExam() {
   if (!session || session.mode !== 'exam' || session.examSubmitted) return;
   const b = state.banks.find(x => x.id === session.bankId);
   const a = answersOf(session.bankId);
+  ensureToday();
+  const answered=session.ids.filter(id=>session.picks[id]?.length).length;
+  const examMs=Math.min(600000,Math.round((Date.now()-session.startTs)/Math.max(1,answered)));
   let right = 0, wrong = 0, blank = 0;
   session.ids.forEach(id => {
     const q = b.questions.find(x => x.id === id);
@@ -549,6 +711,8 @@ function submitExam() {
     ok ? right++ : wrong++;
     a[id] = {sel: sel, text: '', correct: ok, ts: Date.now()};
     recordStat(session.bankId, id, ok);
+    const st=state.stats[b.id][id];srsUpdate(st,ok);st.streakOk=ok?(st.streakOk||0)+1:0;
+    Insights.record(q,ok,examMs,st.n===1);
   });
   state.today.count = (state.today.count || 0) + (right + wrong);
   session.examSubmitted = true;
@@ -594,6 +758,22 @@ function renderQText(q) {
   el.innerHTML = escHtml(prefix) + escHtml(q.question).replace(NEG_RE, '<em class="neg-hl">$1</em>');
 }
 
+/** 选项展示顺序：开启乱序后按会话缓存，同一题重渲染顺序不变 */
+function optionOrder(q) {
+  const keys = (q.options || []).map(o => o.key);
+  if (!state.settings.shuffleOpt || q.type === 'JUDGE' || keys.length < 3) return keys;
+  if (!session) return keys;
+  if (!session.optOrders) session.optOrders = {};
+  if (!session.optOrders[q.id]) session.optOrders[q.id] = shuffle(keys.slice());
+  return session.optOrders[q.id];
+}
+/** 原选项 key → 界面上显示的字母（乱序后重新按 A/B/C… 排） */
+function displayKey(q, key) {
+  const o = optionOrder(q);
+  const i = o.indexOf(key);
+  return i >= 0 ? String.fromCharCode(65 + i) : key;
+}
+
 function renderPractice() {
   let q = curQ();
   if (!q && session) {
@@ -620,7 +800,7 @@ function renderPractice() {
     setQProgress(origPos, b.questions.length);
   }
   state.lastPos = {bankId: session.bankId, qid: q.id};
-  state.settings.lastMode = session.mode || 'ordered';
+  state.settings.lastMode = session.mode==='random'?'random':'ordered';
   save();
   const {right, done} = counts(scopeOf(session));
   $('#practice-rate').textContent = (session && session.mode === 'exam') ? '考试中' : (done ? Math.round(right / done * 100) + '%' : '0%');
@@ -654,14 +834,14 @@ function renderPractice() {
     causeRow.classList.toggle('hidden', !showCause);
     if (showCause) {
       const cs = (stAll && stAll.cause) || {};
-      const last = stAll && stAll.lastCause;
+      const last = ans.cause;
       $$('#cause-row .cause-chip').forEach(el => el.classList.toggle('on', last === el.dataset.cause));
     }
   }
   $('#btn-fav').classList.toggle('on', !!state.favorites[q.id]);
   $('#btn-fav').textContent = state.favorites[q.id] ? '★' : '☆';
 
-  // 选项
+  // 选项（乱序只改展示顺序，答案仍按原 key 对应；文本必须转义，防止题库内容注入）
   const sel = ans ? ans.sel : (isExam ? (session.picks[q.id] || []) : []);
   const wrap = $('#q-options'); wrap.innerHTML = '';
   if (q.type === 'SHORT') {
@@ -671,16 +851,20 @@ function renderPractice() {
     ta.disabled = submitted;
     wrap.appendChild(ta);
   } else {
-    q.options.forEach(o => {
+    const order = optionOrder(q);
+    const sorted = q.options.slice().sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+    sorted.forEach((o, i) => {
       const el = document.createElement('button');
       el.className = 'opt';
+      el.dataset.key = o.key;
       const isSel = sel.indexOf(o.key) >= 0;
       if (isSel) el.classList.add('sel');
       if (submitted) {
         if (answerKeys(q).indexOf(o.key) >= 0) el.classList.add('right');
         else if (isSel) el.classList.add('wrong');
       }
-      el.innerHTML = `<span class="k">${o.key}.</span><span>${o.text}</span>`;
+      const label = String.fromCharCode(65 + i);
+      el.innerHTML = `<span class="k">${escHtml(label)}.</span><span>${escHtml(o.text)}</span>`;
       el.onclick = () => onOption(q, o.key, submitted);
       wrap.appendChild(el);
     });
@@ -688,6 +872,8 @@ function renderPractice() {
 
   // 按钮状态
   const examBtn = $('#btn-exam-submit');
+  const sjBox = $('#short-judge');
+  if (sjBox) sjBox.classList.add('hidden');
   if (isExam) {
     $('#btn-submit').style.display = 'none';
     $('#btn-analysis').style.display = 'none';
@@ -696,7 +882,8 @@ function renderPractice() {
 
   } else {
     examBtn.style.display = 'none';
-    $('#btn-submit').style.display = submitted ? 'none' : '';
+    $('#btn-submit').style.display = (submitted || q.type === 'SHORT') ? 'none' : '';
+    if (sjBox) sjBox.classList.toggle('hidden', q.type !== 'SHORT' || submitted);
     $('#btn-analysis').style.display = submitted || ui.showAnalysis ? 'none' : '';
     $('#btn-redo-one').parentElement.style.display = '';
   }
@@ -712,7 +899,11 @@ function renderPractice() {
     }
     v.textContent = vtxt;
     v.className = 'verdict' + (ans.correct ? '' : ' bad');
-    $('#answer-line').textContent = '正确答案：' + (q.answer.join('、') || '（无）');
+    const aks = answerKeys(q);
+    const isChoice = q.type === 'SINGLE' || q.type === 'MULTIPLE';
+    $('#answer-line').textContent = '正确答案：' + (isChoice
+      ? (aks.map(k => displayKey(q, k)).join('、') || '（无）')
+      : (q.answer.join('、') || '（无）'));
     $('#analysis').textContent = q.analysis || '暂无解析';
     const hasAn = !!(q.analysis && String(q.analysis).trim());
     const anaBtn = $('#btn-ai-ana');
@@ -732,6 +923,8 @@ function renderPractice() {
   } else {
     rb.classList.add('hidden');
   }
+  $('#screen-practice h1').textContent=session.title||(isExam?'模拟考试':'练习模式');
+  Reading.refresh();Memo.refresh();
 }
 
 function onOption(q, key, submitted) {
@@ -757,9 +950,9 @@ function onOption(q, key, submitted) {
     const i = cur.indexOf(key);
     if (i >= 0) cur.splice(i, 1); else cur.push(key);
     window._draft = window._draft || {}; window._draft[q.id] = cur;
-    // 预览选中态
-    $$('#q-options .opt').forEach((el, idx) => {
-      const k = q.options[idx].key;
+    // 预览选中态（用 dataset.key，乱序后 DOM 顺序不再对应 q.options 下标）
+    $$('#q-options .opt').forEach((el) => {
+      const k = el.dataset.key;
       el.classList.toggle('sel', cur.indexOf(k) >= 0);
     });
     return;
@@ -775,9 +968,19 @@ function submitCurrent() {
     if (!cur.length) { toast('先选择答案'); return; }
     judge(q, cur);
   } else if (q.type === 'SHORT') {
-    const ta = $('#short-input');
-    judge(q, [], ta ? ta.value : '');
+    toast('写完后点下面的「答对了 / 没答对」');
   }
+}
+
+/** 简答自评：true=答对，false=没答对；只有自评后才记录统计 */
+function submitShort(ok) {
+  const q = curQ();
+  if (!q || q.type !== 'SHORT' || !session) return;
+  if (answersOf(scopeOf(session))[q.id]) return;
+  const ta = $('#short-input');
+  const txt = ta ? ta.value : '';
+  if (!txt.trim()) { toast('先写下你的答案，再自评'); return; }
+  judge(q, [], txt, ok === true);
 }
 
 function buzz(kind) {
@@ -801,18 +1004,22 @@ function vibLevel() {
 function recordStat(bid, qid, ok) {
   state.stats[bid] = state.stats[bid] || {};
   const st = state.stats[bid][qid] || {n: 0, ok: 0};
+  if(!st.n)st.firstDay=todayStr();
+  if(!ok){st.toughRun=0;st.mastered=false;}
+  else if(session?.tough){st.toughRun=(st.toughRun||0)+1;if(st.toughRun>=3)st.mastered=true;}
   st.n += 1;
   if (ok) st.ok += 1;
   st.ts = Date.now();
   state.stats[bid][qid] = st;
 }
 
-function judge(q, sel, text) {
+function judge(q, sel, text, forced) {
+  ensureToday();
   const bid = session.bankId;
   const a = answersOf(scopeOf(session) || bid);
   let correct;
   if (q.type === 'SHORT') {
-    correct = true; // 简答自评：先记做对，可后续手动改
+    correct = forced === true; // 简答题由「答对了 / 没答对」自评决定，不再一律算对
   } else {
     const A = answerKeys(q).sort().join('|');
     const S = sel.slice().sort().join('|');
@@ -822,6 +1029,7 @@ function judge(q, sel, text) {
   const spent = session.qStart ? Math.min(600000, Date.now() - session.qStart) : 0;
   recordStat(bid, q.id, correct);
   const st = state.stats[bid][q.id];
+  a[q.id].logged=true;Insights.record(q,correct,spent,st.n===1);
   if (spent) { st.ms = (st.ms || 0) + spent; st.tn = (st.tn || 0) + 1; }
   srsUpdate(st, correct);
   // 错题连对移出：在任意作用域连对 N 次，就删掉主题库里那条例「答错」记录，题目退出错题本
@@ -829,8 +1037,8 @@ function judge(q, sel, text) {
   st.streakOk = correct ? (st.streakOk || 0) + 1 : 0;
   if (correct && outN > 0 && st.streakOk >= outN) {
     const mainA = state.answers[bid] || {};
-    if (mainA[q.id] && !mainA[q.id].correct) {
-      delete mainA[q.id];
+    if (mainA[q.id] && !mainA[q.id].correct && !mainA[q.id].cleared) {
+      mainA[q.id].cleared=true;
       st.streakOk = 0;
       st.clearedAt = Date.now();
       toast(`已移出错题本 · 连对 ${outN} 次`);
@@ -958,6 +1166,7 @@ function redoCurrent() {
 
 /* ---------- 整库重练 ---------- */
 function redoBank() {
+  if(session?.title&&!session.temp){toast('今日新题请用本题重练');return;}
   const scoped = session && session.scope;
   const bankId = session ? session.bankId : state.activeBankId;
   const b = state.banks.find(x => x.id === bankId);
@@ -969,7 +1178,7 @@ function redoBank() {
     : `「${b.name}」的全部作答记录`;
 
   askConfirm(`确定清空${label}？${scoped ? '（主题库的记录不受影响）' : ''}`, () => {
-    state.answers[target] = {};
+    if(session?.temp)session.temp={};else state.answers[target] = {};
     if (!scoped) state.progress[b.id] = 0;
     window._draft = {};
     save();
@@ -1166,7 +1375,7 @@ function previewTextBank(text) {
   items.slice(0, 20).forEach((q, i) => {
     const el = document.createElement('div');
     el.className = 'result-item';
-    el.innerHTML = `${q.question.slice(0, 46)}<em>第 ${i + 1} 题 · ${TYPE_NAME[q.type] || q.type} · 答案 ${q.answer.join('、') || '—'}</em>`;
+    el.innerHTML = `${escHtml(String(q.question).slice(0, 46))}<em>第 ${i + 1} 题 · ${TYPE_NAME[q.type] || q.type} · 答案 ${escHtml((q.answer || []).join('、') || '—')}</em>`;
     list.appendChild(el);
   });
   if (items.length > 20) {
@@ -1340,6 +1549,8 @@ function bindUI() {
   const g3 = $('#btn-guide-back'); if (g3) g3.onclick = () => go('me');
   const g5 = $('#btn-copy-ai-prompt');
   if (g5) g5.onclick = () => fallbackCopy(AI_PROMPT);
+  const g5b = $('#btn-copy-ai-prompt-text');
+  if (g5b) g5b.onclick = () => fallbackCopy(AI_PROMPT_TEXT);
 
   const g4 = $('#btn-copy-sample');
   if (g4) g4.onclick = () => {
@@ -1361,6 +1572,15 @@ function bindUI() {
   $('#btn-close-search').onclick = closeSearch;
   let composing = false;
   const si = $('#search-input');
+  if (si) {
+    si.addEventListener('focus', () => {
+      setTimeout(() => {
+        syncKbd();
+        const card = si.closest('.sheet-card');
+        if (card) card.scrollTop = 0;
+      }, 80);
+    });
+  }
   si.addEventListener('compositionstart', () => { composing = true; });
   si.addEventListener('compositionend', () => { composing = false; doSearch(si.value); });
   si.oninput = e => { if (!composing) doSearch(e.target.value); };
@@ -1511,6 +1731,9 @@ function bindUI() {
     const s = state.stats[b.id] && state.stats[b.id][q.id];
     if (!s) return;
     s.cause = s.cause || {unknown: 0, misread: 0, guess: 0};
+    const ans=answersOf(scopeOf(session))[q.id];if(!ans||ans.correct)return;
+    if(ans.cause)s.cause[ans.cause]=Math.max(0,(s.cause[ans.cause]||0)-1);
+    Insights.tag(ans,el.dataset.cause);ans.cause=el.dataset.cause;
     s.cause[el.dataset.cause] = (s.cause[el.dataset.cause] || 0) + 1;
     s.lastCause = el.dataset.cause;
     save(); renderPractice(); renderStudy();
@@ -1563,6 +1786,33 @@ function bindUI() {
     save(); renderHabits();
     toast(n ? `错题连对 ${n} 次移出` : '已关闭错题自动移出');
   });
+  $$('#opt-shuffle-row .chip').forEach(el => el.onclick = () => {
+    state.settings.shuffleOpt = el.dataset.optorder === 'shuffle';
+    save(); renderHabits();
+    if (session && __curTab === 'practice') renderPractice();
+    toast(state.settings.shuffleOpt ? '选项已乱序（答案不受影响）' : '选项按题库顺序');
+  });
+  $$('#goal-row .chip').forEach(el => el.onclick = () => {
+    state.settings.dailyGoal = Number(el.dataset.goal) || 50;
+    save(); renderHabits(); renderHome();
+    toast('每日目标：' + state.settings.dailyGoal + ' 题');
+  });
+  const sRight = $('#short-right'), sWrong = $('#short-wrong');
+  if (sRight) sRight.onclick = () => submitShort(true);
+  if (sWrong) sWrong.onclick = () => submitShort(false);
+  const bkBtn = $('#me-backup');
+  if (bkBtn) bkBtn.onclick = exportBackup;
+  const rsBtn = $('#me-restore-file');
+  if (rsBtn) rsBtn.onclick = () => { const f = $('#restore-file'); if (f) f.click(); };
+  const rsFile = $('#restore-file');
+  if (rsFile) rsFile.onchange = e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => restoreFromText(String(r.result || ''));
+    r.readAsText(f);
+    e.target.value = '';
+  };
   $('#start-practice').onclick = () => startPractice(setup.mode);
   const examToggle = $('#exam-toggle'), examBody = $('#exam-body');
   if (examToggle && examBody) {
@@ -1659,6 +1909,9 @@ function bindUI() {
 
   $('#me-export').onclick = () => {
     const txt = JSON.stringify({banks: state.banks});
+    let where = '';
+    try { if (window.NativeUI && window.NativeUI.saveToDownload) where = window.NativeUI.saveToDownload('chenggrind-banks-' + dateStr(new Date()) + '.json', txt) || ''; } catch (e) {}
+    if (where) { toast('题库已保存到 ' + where); return; }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(txt).then(() => toast('题库 JSON 已复制到剪贴板'), () => fallbackCopy(txt));
@@ -1667,6 +1920,8 @@ function bindUI() {
   };
   $('#me-wipe').onclick = () => {
     askConfirm('清空全部数据（含题库）？', () => {
+      if (__saveTimer) { clearTimeout(__saveTimer); __saveTimer = null; }
+      __saveDirty = false;
       Store.del(LS_KEY);
       Store.del(LS_BANKS);
       location.reload();
@@ -1703,20 +1958,28 @@ function bindUI() {
   };
 }
 
-const AI_PROMPT = `请把我提供的题目整理成 JSON 题库，用于一个刷题 App 导入。
+const AI_PROMPT = `请生成一个 JSON 文件给我下载：文件名必须是「题库.json」，内容是我下面提供的题目整理成的题库，用于一个刷题 App 导入。
 
-【输出要求】
-1. 只输出一个 JSON 数组，不要任何解释文字，不要 markdown 代码块围栏。
-2. 用英文双引号，字符串内部的引号用 \" 转义；最后一个字段后面不要留逗号。
-3. 每题一个对象，字段如下：
-   - type: "SINGLE"（单选）/"MULTIPLE"（多选）/"JUDGE"（判断）/"SHORT"（简答）
-   - number: 题号，字符串
-   - question: 题干原文
-   - options: 选择题用数组，元素 {"key":"A","text":"选项内容"}；判断题可以不写（App 会自动生成"正确/错误"）
-   - answer: 数组。单选题写 ["B"]；多选题写 ["A","C"]；判断题写 ["正确"] 或 ["错误"]；简答题写参考答案文本
-   - analysis: 解析（没有就给空字符串 ""）
-4. 题干、选项、解析保持原文，不要改写、不要补充我没给的内容。
-5. 如果原文里没有明确答案，answer 输出空数组 []，不要瞎猜。
+【交付方式（最高优先级，不许打折）】
+1. 我要的是一个**文件**（附件 / 下载卡片 / 可点击下载链接），不是贴在聊天里的一段文本，也不是代码块。
+2. 如果你有文件生成能力（代码解释器 / 沙盒 / 附件 / 打包下载），请直接用它生成 题库.json 并给出下载入口，不要再把内容用文字复述一遍。
+3. 只有当你确认自己完全无法产出文件时，才在回复第一行写「无法生成文件」，紧接着给一个 json 代码块；除此之外一个字都不要多写。
+4. 任何情况下都不要出现：以下是、共 N 题、说明、注释、总结、「如需修改请告诉我」这类话。
+5. 不要改写、不要润色、不要补充我没给的内容、不要合并或省略题目：原文几道就输出几道。
+
+【每一题的字段】
+- type: "SINGLE"（单选）/ "MULTIPLE"（多选）/ "JUDGE"（判断）/ "SHORT"（简答、填空、计算）
+- number: 题号，字符串
+- question: 题干原文（填空下划线 ____ 原样保留）
+- options: 选择题用 [{"key":"A","text":"选项内容"}]；判断题可不写（App 自动补"正确/错误"）
+- answer: 数组。单选 ["B"]；多选 ["A","C"]；判断 ["正确"] 或 ["错误"]；填空/简答写参考答案文本
+- analysis: 解析，没有就给 ""
+
+【输出前自查】
+1. 全部英文双引号，内容里的引号写成 \\"，换行写成 \\n。
+2. 最后一个字段后不留逗号，数组元素之间必须有逗号。
+3. 括号、方括号成对；不要出现注释、//、/* */。
+4. 整段必须能被 JSON.parse 直接解析。
 
 【示例】
 [
@@ -1724,8 +1987,36 @@ const AI_PROMPT = `请把我提供的题目整理成 JSON 题库，用于一个�
   {"type":"JUDGE","number":"2","question":"总风遮断阀安装在中继阀的管座上。( )","answer":["正确"],"analysis":"接受中立电空阀控制。"}
 ]
 
-【我的题目】
-（把题目原文粘贴到这里）`;
+要整理的题目随这条消息一起发给你（附件或正文），请严格按上面的要求处理。`;
+
+const AI_PROMPT_TEXT = `请把我提供的题目整理成一个 JSON 数组，只输出 JSON 文本，我自己另存成 .json 文件。
+
+【输出方式】
+1. 只输出一段完整 JSON，放在一个 json 代码块里（或者直接输出裸 JSON），不要生成文件。
+2. 除了 JSON 本身，不要写任何说明、标题、统计、「以下是」「共 N 题」之类的话。
+3. 不要改写、不要润色、不要补充我没给的内容、不要合并或省略题目：原文几道就输出几道。
+
+【每一题的字段】
+- type: "SINGLE"（单选）/ "MULTIPLE"（多选）/ "JUDGE"（判断）/ "SHORT"（简答、填空、计算）
+- number: 题号，字符串
+- question: 题干原文（填空下划线 ____ 原样保留）
+- options: 选择题用 [{"key":"A","text":"选项内容"}]；判断题可不写（App 自动补"正确/错误"）
+- answer: 数组。单选 ["B"]；多选 ["A","C"]；判断 ["正确"] 或 ["错误"]；填空/简答写参考答案文本
+- analysis: 解析，没有就给 ""
+
+【输出前自查】
+1. 全部英文双引号，内容里的引号写成 \\"，换行写成 \\n。
+2. 最后一个字段后不留逗号，数组元素之间必须有逗号。
+3. 括号、方括号成对；不要出现注释、//、/* */。
+4. 整段必须能被 JSON.parse 直接解析。
+
+【示例】
+[
+  {"type":"SINGLE","number":"1","question":"SS4改型电力机车的轴列式是？","options":[{"key":"A","text":"B0-B0"},{"key":"B","text":"2(B0-B0)"},{"key":"C","text":"C0-C0"},{"key":"D","text":"2(C0-C0)"}],"answer":["B"],"analysis":"SS4 改为两节，每节两组三轴转向架。"},
+  {"type":"JUDGE","number":"2","question":"总风遮断阀安装在中继阀的管座上。( )","answer":["正确"],"analysis":"接受中立电空阀控制。"}
+]
+
+要整理的题目随这条消息一起发给你（附件或正文），请严格按上面的要求处理。`;
 
 let confirmCb = null;
 function deleteBank(bid) {
@@ -1733,7 +2024,7 @@ function deleteBank(bid) {
   if (!b) return;
   state.banks = state.banks.filter(x => x.id !== bid);
   delete state.answers[bid];
-  delete state.progress[bid];
+  delete state.progress[bid];delete state.notes[bid];delete state.plans[bid];
   if (session && session.bankId === bid) session = null;
   if (state.activeBankId === bid) {
     state.activeBankId = state.banks[0] ? state.banks[0].id : '';
@@ -1969,7 +2260,7 @@ function doSearch(kw) {
   const low = kw.toLowerCase();
   const ans = answersOf(b.id);
   let pool = b.questions;
-  if (searchScope === 'wrong') pool = pool.filter(q => ans[q.id] && !ans[q.id].correct);
+  if (searchScope === 'wrong') pool = pool.filter(q => ans[q.id] && !ans[q.id].correct && !ans[q.id].cleared);
   else if (searchScope === 'fav') pool = pool.filter(q => state.favorites[q.id]);
 
   const hits = [];
@@ -1992,7 +2283,7 @@ function doSearch(kw) {
     const pos = b.questions.findIndex(x => x.id === q.id) + 1;
     const plain = String(q.question || '');
     const cut = plain.length > 70 ? plain.slice(0, 70) + '…' : plain;
-    el.innerHTML = `${q.number ? '<b>' + q.number + '.</b> ' : ''}${cut}<em>第 ${pos} 题 · ${TYPE_NAME[q.type] || q.type} · 命中${f}</em>`;
+    el.innerHTML = `${q.number ? '<b>' + escHtml(q.number) + '.</b> ' : ''}${escHtml(cut)}<em>第 ${pos} 题 · ${TYPE_NAME[q.type] || q.type} · 命中${escHtml(f)}</em>`;
     el.onclick = () => jumpToQuestion(q.id);
     list.appendChild(el);
   });
@@ -2026,7 +2317,7 @@ function openFavSheet() {
     const pos = b.questions.indexOf(q) + 1;
     const st = fa[q.id];
     const mark = st ? (st.correct ? '✓ 答对' : '✗ 答错') : '未作答';
-    el.innerHTML = `${q.question.slice(0, 56)}<em>主库第 ${pos} 题 · ${TYPE_NAME[q.type] || q.type} · 收藏夹${mark}</em>`;
+    el.innerHTML = `${escHtml(String(q.question).slice(0, 56))}<em>主库第 ${pos} 题 · ${TYPE_NAME[q.type] || q.type} · 收藏夹${mark}</em>`;
     el.onclick = () => {
       const idx = favs.indexOf(q);
       session = {bankId: b.id, ids: favs.map(x => x.id), index: idx, mode: 'fav', scope: FAV_SCOPE};
@@ -2083,7 +2374,7 @@ function openBankSheet() {
   state.banks.forEach(b => {
     const el = document.createElement('button');
     el.className = 'bank-item' + (b.id === state.activeBankId ? ' on' : '');
-    el.innerHTML = `<span class="bank-name">${b.name}</span><em>${b.questions.length} 题 · ${bankPct(b).pct}%${b.id === state.activeBankId ? ' · 当前' : ''}</em>`;
+    el.innerHTML = `<span class="bank-name">${escHtml(b.name)}</span><em>${b.questions.length} 题 · ${bankPct(b).pct}%${b.id === state.activeBankId ? ' · 当前' : ''}</em>`;
     el.onclick = () => {
       state.activeBankId = b.id;
       save();
@@ -2162,20 +2453,21 @@ function startWrongReview() {
   const b = bank(); if (!b) return;
   const ids = wrongList(b.id);
   if (!ids.length) { toast('当前题库还没有错题'); return; }
-  session = {bankId: b.id, ids: ids, index: 0, mode: 'wrong', scope: WRONG_SCOPE};
-  go('practice'); renderPractice(); scrollToCard();
+  beginSubset(b.id,ids,'错题复习');
 }
 
 function renderHabits() {
   $$('[data-habit]').forEach(el => el.classList.toggle('on', !!state.settings[el.dataset.habit]));
   $$('#vibrate-row .chip').forEach(el => el.classList.toggle('on', vibLevel() === el.dataset.vib));
   $$('#wrongout-row .chip').forEach(el => el.classList.toggle('on', Number(el.dataset.wrongout) === Number(state.settings.wrongOut || 0)));
+  $$('#opt-shuffle-row .chip').forEach(el => el.classList.toggle('on', (state.settings.shuffleOpt ? 'shuffle' : 'fixed') === el.dataset.optorder));
+  $$('#goal-row .chip').forEach(el => el.classList.toggle('on', Number(state.settings.dailyGoal || 50) === Number(el.dataset.goal)));
 }
 
 /* ---------- 我的页折叠 ---------- */
 const VIB_NAME = {off:'关', weak:'弱', mid:'中', strong:'强'};
 const QSIZE_NAME = {small:'小', standard:'标准', large:'大', xlarge:'特大'};
-const THEME_NAME = {dark:'深色', white:'白色', green:'绿色', blue:'蓝色', red:'红色', purple:'紫色'};
+const THEME_NAME = {paper:'护眼',dark:'深色', white:'白色', green:'绿色', blue:'蓝色', red:'红色', purple:'紫色'};
 function bindCollapsibles() {
   $$('#screen-me .card.coll').forEach(card => {
     const key = card.dataset.card;
@@ -2202,7 +2494,7 @@ function renderMeSummaries() {
   const st = $('#study-time');
   const avg = st ? String(st.textContent || '').split('·')[0].trim() : '';
   set('data', avg || '用时 / 错因 / 复习');
-  set('look', `${THEME_NAME[state.settings.theme || 'dark'] || '深色'} · ${QSIZE_NAME[state.settings.qSize] || '标准'}字号`);
+  set('look', `${THEME_NAME[state.settings.theme || 'dark'] || '深色'} · ${state.settings.qPx||QSIZE_NAME[state.settings.qSize] || '标准'}字号`);
   set('ai', aiReady() ? '已配置 · ' + (state.settings.ai || {}).model : '未配置');
   set('tools', `${(state.banks || []).length} 个题库`);
   set('about', 'v' + APP_VER + ' · GitHub');
@@ -2250,8 +2542,7 @@ function startDueReview() {
   const b = bank(); if (!b) return;
   const ids = dueList(b.id);
   if (!ids.length) { toast('今天没有到期的复习题'); return; }
-  session = {bankId: b.id, ids: ids.slice(), index: 0, mode: 'ordered', scope: b.id, combo: 0};
-  go('practice'); renderPractice();
+  beginSubset(b.id,ids,'到期复习');
   toast(`本次复习 ${ids.length} 题`);
 }
 
@@ -2417,20 +2708,42 @@ function aiChat(messages, opts) {
   if (!aiReady()) return Promise.reject(new Error('还没配置 AI 接口'));
   const url = String(c.base).replace(/\/+$/, '') + '/chat/completions';
   const body = {model: c.model, messages: messages, temperature: 0.2};
-  if (opts) for (const k in opts) body[k] = opts[k];
+  let signal = null, timeoutMs = 60000;
+  if (opts) {
+    for (const k in opts) {
+      if (k === 'signal') { signal = opts[k]; continue; }
+      if (k === '_timeout') { timeoutMs = Number(opts[k]) || 60000; continue; }
+      if (k.charAt(0) === '_') continue;
+      body[k] = opts[k];
+    }
+  }
+  // 超时保护：接口卡住时不允许 UI 永远转圈
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  let cancelled = false;
+  if (signal) {
+    if (signal.aborted) ac.abort();
+    else signal.addEventListener('abort', () => { cancelled = true; ac.abort(); });
+  }
   return fetch(url, {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key},
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal: ac.signal
   }).then(res => {
-    if (!res.ok) return res.text().then(t => Promise.reject(new Error('HTTP ' + res.status + ' ' + String(t).slice(0, 120))));
+    if (!res.ok) return res.text().then(t => Promise.reject(new Error('HTTP ' + res.status + ' ' + String(t).slice(0, 200))));
     return res.json();
   }).then(j => {
     const ch = (j.choices && j.choices[0]) || {};
     const txt = (ch.message && ch.message.content) || ch.text || '';
     if (!txt) throw new Error('返回内容为空');
     return txt;
-  });
+  }).catch(e => {
+    if (e && (e.name === 'AbortError' || /abort/i.test(String(e && e.message)))) {
+      throw new Error(cancelled ? '已取消' : ('请求超时（' + Math.round(timeoutMs / 1000) + ' 秒）：网络不通或接口地址填错'));
+    }
+    throw e;
+  }).finally(() => clearTimeout(timer));
 }
 function renderAI() {
   const c = aiConf();
@@ -2570,6 +2883,7 @@ function deleteCurrentQuestion() {
     Object.keys(state.answers || {}).forEach(k => { if (state.answers[k]) delete state.answers[k][q.id]; });
     Object.keys(state.favorites || {}).forEach(k => { if (state.favorites[k]) delete state.favorites[k][q.id]; });
     if (state.stats[b.id]) delete state.stats[b.id][q.id];
+    if(state.notes[b.id])delete state.notes[b.id][q.id];
     if (session) {
       session.ids = (session.ids || []).filter(id => id !== q.id);
       if (!session.ids.length) session = null;
@@ -2845,7 +3159,7 @@ function renderStats() {
         const pos = b.questions.indexOf(q) + 1;
         const sq = String(q.question || '').replace(/\s+/g, ' ').slice(0, 40);
         return `<div class="rec-item"><i class="dotmark ${r.t.correct ? 'ok' : 'bad'}"></i>` +
-          `<span class="txt">${pos}. ${sq}</span><span class="when">${relTime(r.t.ts)}</span></div>`;
+          `<span class="txt">${pos}. ${escHtml(sq)}</span><span class="when">${relTime(r.t.ts)}</span></div>`;
       }).join('');
     }
   }
@@ -2892,5 +3206,450 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.style.opacity = '0', 1600);
 }
+try { window.__toast = toast; } catch (e) {}
+
+/* 错误留痕：真机白屏时可以从 files/store_chenggrind_crash_v1.json 里查 */
+function logCrash(kind, msg) {
+  try {
+    const key = 'chenggrind_crash_v1';
+    const old = Store.get(key) || '';
+    const line = '[' + new Date().toISOString() + '] ' + kind + ': ' + String(msg).slice(0, 600) + '\n';
+    Store.set(key, (old + line).slice(-12000));
+  } catch (e) {}
+}
+window.addEventListener('error', e => logCrash('error', (e && e.message || '') + ' @' + (e && e.filename || '') + ':' + (e && e.lineno || 0)));
+window.addEventListener('unhandledrejection', e => logCrash('promise', (e && e.reason && (e.reason.stack || e.reason.message)) || (e && e.reason)));
+
+
+/* ===================== AI 智能导入 ===================== */
+/* 上传 PDF / Word / Excel / TXT / JSON → 抽取文本 → AI 按上方格式整理 → 导入题库 → 备份 JSON 到下载目录 */
+
+const AI_IMPORT_PROMPT = [
+  '你是题库结构化助手。把用户提供的题库原文转换成严格 JSON 数组，只输出 JSON，不要任何解释，不要 Markdown 代码块。',
+  '每个元素字段：{"number":"题号","type":"SINGLE|MULTIPLE|JUDGE|SHORT","question":"题干","options":[{"key":"A","text":"选项"}],"answer":["A"],"analysis":"解析"}',
+  '规则：',
+  '1. 判断题 options 固定 [{"key":"A","text":"正确"},{"key":"B","text":"错误"}]，answer 用 ["A"] 或 ["B"]。',
+  '2. 单选/多选保留全部选项，answer 用大写字母数组，多选如 ["A","C"]。',
+  '3. 填空/简答/计算/论述题 type=SHORT，options=[]，answer 放参考答案原文（可多条）。',
+  '4. 原文没有解析就填 ""，绝不允许编造解析、答案解析不出来的不要猜。',
+  '5. 题号缺失按出现顺序 1、2、3…编号；题号重复也要保留。',
+  '6. 必须把本段的每一道题都输出，不许遗漏、不许合并、不许自己出题。',
+  '7. 题干里的填空下划线（____）、公式、单位原样保留；选项里的换行压成空格。',
+  '8. 如果这段内容里没有题目，输出 []。',
+  '9. 输出必须是紧凑 JSON：不要缩进、不要换行排版、不要多余空格，字段顺序按上面的来。'
+].join('\n');
+
+const AI_IMPORT_HELP = [
+  '<p><b>能转成什么样</b></p>',
+  '<p>支持：PDF（有文字层的）、Word(.docx)、Excel(.xlsx/.xls)、TXT / Markdown / CSV / JSON。</p>',
+  '<p>转换后每道题固定这几个字段：</p>',
+  '<p><code>number</code> 题号 · <code>type</code> SINGLE/MULTIPLE/JUDGE/SHORT · <code>question</code> 题干 · <code>options</code> 选项 · <code>answer</code> 答案 · <code>analysis</code> 解析</p>',
+  '<p>导入后会：① 生成一个同名题库并切换过去；② 在「下载/ChengGrind/」放一份标准 JSON，方便以后直接导入或分享。</p>',
+  '<p class="muted">注意：扫描版 PDF（整页图片）抽不出文字，需先 OCR 或用图片转文字；AI 转换有概率漏题，导完建议翻一下题数。</p>'
+].join('');
+
+function aiimpLog(msg) {
+  const el = $('#aiimp-msg');
+  if (el) el.innerHTML = msg;
+}
+
+function aiimpSafeName(s) {
+  return String(s || '题库').replace(/\.[a-z0-9]+$/i, '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40) || '题库';
+}
+
+function aiimpStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+}
+
+/* ---------- ZIP（docx / xlsx 都是 zip） ---------- */
+function aiimpZipEntries(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd = -1;
+  const floor = Math.max(0, u8.length - 66000);
+  for (let i = u8.length - 22; i >= floor; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('不是有效的 Office 文件（zip 结构缺失）');
+  const count = dv.getUint16(eocd + 10, true);
+  let off = dv.getUint32(eocd + 16, true);
+  const out = {};
+  const dec = new TextDecoder();
+  for (let i = 0; i < count; i++) {
+    if (off + 46 > u8.length || dv.getUint32(off, true) !== 0x02014b50) break;
+    const method = dv.getUint16(off + 10, true);
+    const csize = dv.getUint32(off + 20, true);
+    const nlen = dv.getUint16(off + 28, true);
+    const elen = dv.getUint16(off + 30, true);
+    const clen = dv.getUint16(off + 32, true);
+    const lho = dv.getUint32(off + 42, true);
+    const name = dec.decode(u8.subarray(off + 46, off + 46 + nlen));
+    const lnlen = dv.getUint16(lho + 26, true);
+    const lelen = dv.getUint16(lho + 28, true);
+    out[name] = { method: method, csize: csize, start: lho + 30 + lnlen + lelen };
+    off += 46 + nlen + elen + clen;
+  }
+  return out;
+}
+
+async function aiimpZipRead(buf, entries, name) {
+  const e = entries[name];
+  if (!e) return '';
+  const raw = new Uint8Array(buf, e.start, e.csize);
+  let data = raw;
+  if (e.method === 8) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('系统 WebView 太旧，无法解压 Office 文件（需要 Chromium 80 以上）');
+    const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    data = new Uint8Array(await new Response(stream).arrayBuffer());
+  } else if (e.method !== 0) {
+    throw new Error('不支持的压缩方式：' + e.method);
+  }
+  return new TextDecoder('utf-8').decode(data);
+}
+
+function aiimpXmlText(xml) {
+  return xml
+    .replace(/<w:p[ >]/g, '\n<w:p ')
+    .replace(/<\/w:p>/g, '\n')
+    .replace(/<w:tab\/>/g, '\t')
+    .replace(/<w:br\/>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/\n{3,}/g, '\n\n');
+}
+
+async function aiimpDocxText(buf) {
+  const entries = aiimpZipEntries(buf);
+  const xml = await aiimpZipRead(buf, entries, 'word/document.xml');
+  if (!xml) throw new Error('Word 文件里找不到正文（word/document.xml）');
+  return aiimpXmlText(xml);
+}
+
+async function aiimpXlsxText(buf) {
+  const entries = aiimpZipEntries(buf);
+  const names = Object.keys(entries).filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort();
+  if (!names.length) throw new Error('Excel 文件里找不到工作表');
+  let shared = [];
+  const ss = await aiimpZipRead(buf, entries, 'xl/sharedStrings.xml');
+  if (ss) {
+    shared = ss.split(/<si[ >]/).slice(1).map(seg => {
+      const parts = seg.match(/<t[^>]*>[\s\S]*?<\/t>/g) || [];
+      return parts.map(p => p.replace(/<[^>]+>/g, '')).join('')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    });
+  }
+  const lines = [];
+  for (const n of names.slice(0, 6)) {
+    const xml = await aiimpZipRead(buf, entries, n);
+    if (!xml) continue;
+    const rows = xml.split(/<row[ >]/).slice(1);
+    rows.forEach(r => {
+      const cells = [];
+      const re = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+      let m;
+      while ((m = re.exec(r))) {
+        const attrs = m[1] || '', inner = m[2] || '';
+        const tm = /(?:^|\s)t="([^"]+)"/.exec(attrs);
+        const t = tm ? tm[1] : '';
+        let v = (inner.match(/<v[^>]*>([\s\S]*?)<\/v>/) || [, ''])[1];
+        if (t === 's') v = shared[parseInt(v, 10)] || '';
+        else if (t === 'inlineStr') v = (inner.match(/<t[^>]*>([\s\S]*?)<\/t>/) || [, ''])[1];
+        v = String(v).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+        if (v) cells.push(v);
+      }
+      const line = cells.join(' ').trim();
+      if (line) lines.push(line);
+    });
+  }
+  return lines.join('\n');
+}
+
+/* ---------- PDF 轻量取字（仅文字层） ---------- */
+function aiimpPdfUnescape(s) {
+  return s.replace(/\\([nrtbf()\\])/g, (m, c) => ({ n: '\n', r: '', t: '\t', b: '', f: '', '(': '(', ')': ')', '\\': '\\' }[c] || c))
+    .replace(/\\([0-7]{1,3})/g, (m, o) => String.fromCharCode(parseInt(o, 8)));
+}
+
+function aiimpPdfPageText(content) {
+  let out = '';
+  const segs = content.split(/BT|ET/);
+  for (const seg of segs) {
+    const parts = [];
+    const re = /\(((?:\\.|[^\\()])*)\)\s*(?:Tj|TJ|')|\[((?:[^\]]|\\.)*)\]\s*TJ/g;
+    let m;
+    while ((m = re.exec(seg))) {
+      if (m[1] !== undefined) {
+        parts.push(aiimpPdfUnescape(m[1]));
+      } else {
+        const inner = m[2], ire = /\(((?:\\.|[^\\()])*)\)/g;
+        let im;
+        while ((im = ire.exec(inner))) parts.push(aiimpPdfUnescape(im[1]));
+      }
+    }
+    if (parts.length) out += parts.join('') + '\n';
+  }
+  return out;
+}
+
+async function aiimpPdfText(buf) {
+  const u8 = new Uint8Array(buf);
+  const latin = new TextDecoder('latin1').decode(u8);
+  let out = '';
+  const re = /stream\r?\n?/g;
+  let m, guard = 0;
+  while ((m = re.exec(latin)) && guard++ < 4000) {
+    const start = m.index + m[0].length;
+    const end = latin.indexOf('endstream', start);
+    if (end < 0) break;
+    let chunk = u8.subarray(start, end);
+    let txt = '';
+    if (typeof DecompressionStream !== 'undefined') {
+      try {
+        const st = new Blob([chunk]).stream().pipeThrough(new DecompressionStream('deflate'));
+        txt = new TextDecoder('latin1').decode(new Uint8Array(await new Response(st).arrayBuffer()));
+      } catch (e) { txt = ''; }
+    }
+    if (!txt) txt = new TextDecoder('latin1').decode(chunk);
+    if (/BT|Tj|TJ/.test(txt)) out += aiimpPdfPageText(txt);
+    re.lastIndex = end + 9;
+  }
+  return out;
+}
+
+/* ---------- 统一取文本 ---------- */
+async function aiimpReadFile(file) {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (['txt', 'md', 'csv', 'json', 'text'].indexOf(ext) >= 0) {
+    return await file.text();
+  }
+  const buf = await file.arrayBuffer();
+  if (ext === 'docx') return await aiimpDocxText(buf);
+  if (ext === 'xlsx') return await aiimpXlsxText(buf);
+  if (ext === 'pdf') return await aiimpPdfText(buf);
+  if (ext === 'xls' || ext === 'doc') throw new Error('老版 .xls / .doc 不支持，请用 Excel/Word 另存为 .xlsx / .docx');
+  throw new Error('不支持的文件类型 .' + ext);
+}
+
+/* ---------- 切段 ---------- */
+function aiimpChunks(text, size) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const chunks = [];
+  let cur = '';
+  for (const line of lines) {
+    if (cur.length + line.length + 1 > size && cur.trim()) { chunks.push(cur); cur = ''; }
+    cur += line + '\n';
+    while (cur.length > size * 1.6) { chunks.push(cur.slice(0, size)); cur = cur.slice(size); }
+  }
+  if (cur.trim()) chunks.push(cur);
+  return chunks;
+}
+
+function aiimpParseArray(txt) {
+  let s = String(txt || '').trim();
+  s = s.replace(/^```[a-zA-Z]*\s*/, '').replace(/```\s*$/, '').trim();
+  const a = s.indexOf('['), b = s.lastIndexOf(']');
+  if (a >= 0 && b > a) s = s.slice(a, b + 1);
+  try { const v = JSON.parse(s); return Array.isArray(v) ? v : (v.questions || []); } catch (e) {}
+  try { const v = JSON.parse(sanitizeJson(s)); return Array.isArray(v) ? v : (v.questions || []); } catch (e) {}
+  return [];
+}
+
+/* 请求参数：官方 DeepSeek 关掉思考模式（题库抽取用不到，慢 2~3 倍） */
+function aiimpBodyOpts() {
+  const o = { temperature: 0 };
+  try {
+    const c = (state.settings && state.settings.ai) || {};
+    const host = String(c.base || '').toLowerCase();
+    if (host.indexOf('api.deepseek.com') >= 0) o.thinking = { type: 'disabled' };
+  } catch (e) {}
+  return o;
+}
+
+/* ---------- 进度与取消 ---------- */
+let aiImpJob = null;
+
+function aiimpProgShow(show) {
+  const p = $('#aiimp-prog');
+  if (p) p.classList.toggle('hidden', !show);
+}
+function aiimpProgSet(pct, label) {
+  const fill = $('#aiimp-fill'), el = $('#aiimp-pct');
+  if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  if (el && label != null) el.textContent = label;
+}
+function aiimpBusy(busy) {
+  const inp = $('#aiimp-file'), btn = $('#aiimp-cancel');
+  if (inp) inp.disabled = !!busy;
+  if (btn) btn.disabled = !busy;
+  if (busy) aiimpProgShow(true);
+}
+function aiimpCancel() {
+  if (!aiImpJob) return;
+  aiImpJob.cancel = true;
+  try { if (aiImpJob.ac) aiImpJob.ac.abort(); } catch (e) {}
+  aiimpProgSet(0, '已取消');
+  aiimpLog('已取消导入，没有写入任何题库。');
+  toast('已取消导入');
+  aiimpBusy(false);
+  setTimeout(() => { if (!aiImpJob) aiimpProgShow(false); }, 1200);
+}
+
+/* ---------- 主流程 ---------- */
+async function aiimpRun(file) {
+  if (aiImpJob) { toast('还有一次转换在进行中'); return; }
+  if (!aiReady()) {
+    aiimpLog('还没配置 AI 接口。请先到「我的 → AI 接口」填地址 / Key / 模型，再回来转换。');
+    toast('先去「我的 → AI 接口」配置');
+    return;
+  }
+  aiImpJob = { cancel: false, ac: (typeof AbortController !== 'undefined') ? new AbortController() : null };
+  const job = aiImpJob;
+  const signal = job.ac ? job.ac.signal : undefined;
+  aiimpBusy(true);
+  aiimpProgSet(3, '读取文件…');
+
+  const stamp = aiimpStamp();
+  const baseName = aiimpSafeName(file.name);
+  try {
+    aiimpLog('正在读取文件：' + file.name + ' …');
+    let text = await aiimpReadFile(file);
+    if (job.cancel) return;
+    text = String(text || '').replace(/[ \t]+\n/g, '\n').trim();
+    if (text.length < 20) throw new Error('没抽到文字。如果是扫描版 PDF（整页图片），需要先 OCR');
+    const MAX = 400000;
+    let truncated = false;
+    if (text.length > MAX) { text = text.slice(0, MAX); truncated = true; }
+
+    const chunks = aiimpChunks(text, 4500);
+    if (chunks.length > 40) throw new Error('文件太大，切成了 ' + chunks.length + ' 段。请先拆成几个小文件再转');
+    aiimpLog('已抽取 ' + text.length + ' 字，分 ' + chunks.length + ' 段交给 AI 整理…');
+    aiimpProgSet(8, '已抽取 ' + text.length + ' 字 · 分 ' + chunks.length + ' 段');
+
+    const all = [];
+    const t0 = Date.now();
+    const CONC = Math.min(4, chunks.length);
+    let cursor = 0, doneCount = 0, failed = 0;
+    const tick = () => {
+      const sec = Math.round((Date.now() - t0) / 1000);
+      aiimpProgSet(8 + Math.round(doneCount / chunks.length * 84),
+        'AI 整理中 ' + doneCount + ' / ' + chunks.length + ' 段 · ' + sec + ' 秒');
+      aiimpLog('AI 正在整理：已完成 ' + doneCount + ' / ' + chunks.length + ' 段 · ' + sec + ' 秒（' + CONC + ' 路并行）');
+    };
+    tick();
+    const worker = async () => {
+      while (true) {
+        if (job.cancel) return;
+        const i = cursor++;
+        if (i >= chunks.length) return;
+        try {
+          const ans = await aiChat([
+            { role: 'system', content: AI_IMPORT_PROMPT },
+            { role: 'user', content: '题库原文（第 ' + (i + 1) + ' 段，共 ' + chunks.length + ' 段）：\n\n' + chunks[i] }
+          ], Object.assign(aiimpBodyOpts(), { signal: signal, _timeout: 150000 }));
+          if (job.cancel) return;
+          const arr = aiimpParseArray(ans);
+          arr.forEach(q => { if (q && (q.question || q.title)) all.push(q); });
+        } catch (err) {
+          if (job.cancel) return;
+          failed++;
+        }
+        doneCount++;
+        tick();
+      }
+    };
+    await Promise.all(Array.from({ length: CONC }, worker));
+    if (job.cancel) return;
+    if (!all.length) {
+      throw new Error(failed === chunks.length
+        ? '每一段都请求失败，检查网络或 AI 接口（可能是限流）'
+        : 'AI 没有返回可用题目，可能是文件里没有成套题目，或模型改写了格式');
+    }
+
+    aiimpProgSet(94, '校验并导入…');
+    const seen = {}, qs = [];
+    let dup = 0, bad = 0;
+    all.forEach(raw => {
+      const q = normalizeQ(raw);
+      if (!q.question || q.question.length < 2) { bad++; return; }
+      const key = q.question.replace(/\s+/g, '').slice(0, 60);
+      if (seen[key]) { dup++; return; }
+      seen[key] = 1;
+      qs.push(q);
+    });
+    if (!qs.length) throw new Error('整理出来的题目都是空的');
+
+    let name = baseName;
+    if (state.banks.some(x => x.name === name)) {
+      let n = 2;
+      while (state.banks.some(x => x.name === name + '（AI' + n + '）')) n++;
+      name = name + '（AI' + n + '）';
+    }
+    const bank = normalizeBank({ id: 'bank_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: name, questions: qs });
+    state.banks.push(bank);
+    state.activeBankId = bank.id;
+    saveBanks(); save(); renderAll();
+
+    aiimpProgSet(97, '生成 JSON 备份…');
+    aiimpLog('已导入「' + escHtml(name) + '」' + qs.length + ' 题，正在生成 JSON 备份…');
+    const payload = JSON.stringify({ banks: [{ id: bank.id, name: bank.name, groupName: '未分组', questions: qs }] }, null, 1);
+    const fileName = name + '_' + stamp + '.json';
+    let where = '';
+    try {
+      if (window.NativeUI && window.NativeUI.saveToDownload) where = window.NativeUI.saveToDownload(fileName, payload) || '';
+    } catch (e) {}
+    if (!where) {
+      try { fallbackCopy(payload); where = '（没拿到存储路径，已把 JSON 复制到剪贴板）'; } catch (e) { where = '（备份失败）'; }
+    }
+
+    const lines = [];
+    lines.push('<p><b>来源：</b>' + file.name + '</p>');
+    lines.push('<p><b>导入：</b>「' + name + '」共 <b>' + qs.length + '</b> 题，已自动切换过去</p>');
+    if (dup || bad) lines.push('<p><b>跳过：</b>' + (dup ? '重复 ' + dup + ' 题' : '') + (dup && bad ? ' · ' : '') + (bad ? '无题干 ' + bad + ' 条' : '') + '</p>');
+    if (failed) lines.push('<p><b>注意：</b>有 ' + failed + ' 段请求失败，可能少了一部分题</p>');
+    if (truncated) lines.push('<p><b>注意：</b>原文超过 40 万字，只转换了前 40 万字</p>');
+    lines.push('<p><b>JSON 备份：</b>' + (where || '未保存') + '</p>');
+    lines.push('<p class="muted">这份 JSON 就是本软件的标准格式，以后可以直接在「粘贴题库」里导入或发给别人。AI 转换可能有漏题，建议先翻一遍题数对不对。</p>');
+    $('#aiimp-title').textContent = 'AI 导入完成';
+    $('#aiimp-sub').textContent = qs.length + ' 题 · 已导入并备份';
+    $('#aiimp-body').innerHTML = lines.join('');
+    $('#aiimp-sheet').classList.remove('hidden');
+    aiimpProgSet(100, '完成 · ' + Math.round((Date.now() - t0) / 1000) + ' 秒');
+    aiimpLog('导入完成：' + qs.length + ' 题（' + Math.round((Date.now() - t0) / 1000) + ' 秒）');
+    toast('AI 导入完成：' + qs.length + ' 题');
+    setTimeout(() => { if (!aiImpJob) aiimpProgShow(false); }, 1500);
+  } catch (e) {
+    if (job.cancel) return;
+    const msg = (e && e.message) ? e.message : String(e);
+    aiimpLog('转换失败：' + msg);
+    aiimpProgSet(100, '失败');
+    toast('转换失败：' + msg.slice(0, 40));
+  } finally {
+    if (aiImpJob === job) { aiImpJob = null; aiimpBusy(false); }
+  }
+}
+
+function initAiImport() {
+  const inp = $('#aiimp-file');
+  if (inp) {
+    inp.onchange = ev => {
+      const f = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (f) aiimpRun(f);
+    };
+  }
+  const help = $('#aiimp-help');
+  if (help) help.onclick = () => {
+    $('#aiimp-title').textContent = 'AI 导入能做什么';
+    $('#aiimp-sub').textContent = '支持的格式与产出';
+    $('#aiimp-body').innerHTML = AI_IMPORT_HELP;
+    $('#aiimp-sheet').classList.remove('hidden');
+  };
+  const cancelBtn = $('#aiimp-cancel');
+  if (cancelBtn) cancelBtn.onclick = aiimpCancel;
+  const close = $('#aiimp-close');
+  if (close) close.onclick = () => $('#aiimp-sheet').classList.add('hidden');
+}
+initAiImport();
 
 boot();

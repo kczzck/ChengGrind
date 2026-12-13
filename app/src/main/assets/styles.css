@@ -133,7 +133,7 @@ textarea{width:100%;min-height:160px;background:#0C1322;border:1px solid var(--l
 
 /* 底部导航 */
 .tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0B1220;
-  border-top:1px solid var(--line);padding:8px 6px calc(8px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));z-index:40}
+  border-top:1px solid var(--line);padding:8px 6px calc(8px + min(var(--safe-bottom, 0px), 56px));z-index:40}
 .tab{flex:1;background:transparent;border:0;color:var(--muted);font-family:inherit;
   font-size:12px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0}
 .tab span{font-size:19px;line-height:1}
@@ -645,7 +645,7 @@ body[data-theme="white"] .night-card{background:#FFFFFF;border-color:#E3E8F2}
 .about-link:active{opacity:.7}
 
 /* ---- AI 问答 ---- */
-#screen-chat{padding-bottom:calc(168px + var(--safe-bottom,0px))}
+#screen-chat{padding-bottom:calc(168px + min(var(--safe-bottom,0px), 56px))}
 .chat-head{align-items:flex-start}
 .chat-actions{display:flex;gap:8px;padding-top:6px}
 .chat-list{display:flex;flex-direction:column;gap:12px;padding:6px 0 4px}
@@ -694,3 +694,26 @@ body.kbd .chat-bar{padding-bottom:10px}
 .ai-draft-text{font-size:14.5px;line-height:1.75;white-space:pre-wrap;word-break:break-word;color:var(--text)}
 .qe-del{margin-top:16px;color:#FF7A85;border-color:rgba(255,122,133,.45);background:rgba(255,122,133,.08)}
 .ai-ana-row.hidden{display:none}
+
+/* AI 导入进度 */
+.aiimp-prog{margin-top:12px}
+.aiimp-prog.hidden{display:none}
+.btn-row.short-judge.hidden{display:none}
+.btn-row.short-judge{margin-top:12px}
+.aiimp-bar{height:8px;border-radius:999px;background:var(--card2);border:1px solid var(--line);overflow:hidden}
+.aiimp-bar>i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .25s ease}
+.aiimp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}
+.aiimp-cancel{padding:6px 16px;font-size:13px;color:var(--red);border-color:var(--line)}
+.aiimp-cancel:disabled{opacity:.5}
+
+/* AI 导入的轻量提示 */
+.aiimp-note{margin-top:12px;padding:10px 12px;border-radius:14px;background:rgba(255,201,138,.10);
+  border:1px solid rgba(255,201,138,.35);color:var(--amber);font-size:12.5px;line-height:1.6}
+
+/* ---- 键盘弹出：弹层跟着抬起来，底栏钉在屏幕底部（不被顶到键盘上方） ---- */
+body.kbd .sheet{padding-bottom:calc(12px + var(--kb, 0px))}
+body.kbd .sheet-card{max-height:calc(100vh - var(--kb, 0px) - 36px)}
+@supports (height: 100dvh){
+  body.kbd .sheet-card{max-height:calc(100dvh - var(--kb, 0px) - 36px)}
+}
+body.kbd .tabbar{transform:translateY(var(--vt, 0px))}
