@@ -9,9 +9,11 @@
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)]()
 
-### [⬇️ 下载最新 APK](https://github.com/kczzck/ChengGrind/releases/latest)
+### [🌐 网页体验版](https://idyllic-sorbet-f75b83.netlify.app/)
 
-> 本仓库只提供**无题库版**（空库），首次打开后从「导入」页自行导入题库 —— 不夹带任何第三方题库内容。
+无需安装，打开浏览器即可体验。追求更好的体验，请 [下载完整版软件（Android）](https://github.com/kczzck/ChengGrind/releases/latest)。
+
+> 网页版和 Android 安装包均不附带题库。首次使用请在「导入」页添加自己的题库。
 
 <p align="center">
   <img src="docs/screenshots/01-home.png" width="31%" alt="首页：今日目标、待复习、错题本，一屏看清今天该做什么" />
