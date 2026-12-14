@@ -11,7 +11,7 @@
 
 ### [🌐 网页体验版](https://idyllic-sorbet-f75b83.netlify.app/)
 
-无需安装，打开浏览器即可体验。追求更好的体验，请 [下载完整版软件（Android）](https://github.com/kczzck/ChengGrind/releases/latest)。
+网页版供 iOS 非越狱用户使用。安卓用户尽量直接 [下载我打包好的 APK](https://github.com/kczzck/ChengGrind/releases/latest)。
 
 > 网页版和 Android 安装包均不附带题库。首次使用请在「导入」页添加自己的题库。
 
