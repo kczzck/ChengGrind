@@ -17,7 +17,7 @@
 .font-slider{display:flex;align-items:center;gap:14px;margin:12px 0;min-height:38px}.font-slider input{flex:1;accent-color:var(--accent);min-width:0}.font-slider output{font-variant-numeric:tabular-nums;color:var(--muted)}#size-demo b{font-size:var(--q-size)}#size-demo div,#short-input{font-size:var(--opt-size)}
 #focus-btn{padding:9px 4px;white-space:nowrap}.q-tools{flex-shrink:0}#q-index{min-width:70px;flex-shrink:1}.q-top{gap:6px}.opt,.q-text{overflow-wrap:anywhere}
 .in-focus .tabbar,.in-focus #screen-practice .page-head,.in-focus #q-warn,.in-focus #q-stat,.in-focus #btn-skip,.in-focus #btn-fav,.in-focus #conf-row,.in-focus #cause-row,.in-focus #ai-ana-row,.in-focus #btn-make-var,.in-focus #result-box>.muted,.in-focus #memo-actions,.in-focus #memo-inline{display:none!important}
-.in-focus #q-card{margin-top:0}.in-focus #screen-practice{padding-bottom:calc(26px + var(--safe-bottom,0px))}
+.in-focus #q-card{margin-top:0}
 @media(max-width:380px){#screen-practice h1{font-size:22px}.study-links button{font-size:12px}#q-card{padding:12px}.q-tools{gap:4px}}
 
 body[data-theme="paper"]{background:#F5EBD5;color:#3E3323;--bg:#F5EBD5;--bg2:#FFF8E9;--card:#FFF8E9;--card2:#F7EFD9;--line:#DFCFB1;--text:#3E3323;--muted:#786649;--accent-soft:#F0DFC1}
@@ -70,3 +70,10 @@ body[data-theme="paper"] .map-cell.seen{background:#A9C1EE}
 body[data-theme="paper"] #study-hes{background:#F7EFD9;border-color:#DFCFB1}
 body[data-theme="paper"] .night-card{background:#FFF8E9;border-color:#DFCFB1}
 body[data-theme="paper"]{--accent:#885F28;--green:#24734D;--red:#AD4139;--amber:#89541E;--c-white:#453D33;--c-green:#246242;--c-blue:#335185;--c-red:#AD4139;--c-purple:#73548A}body[data-theme="paper"] .analysis,body[data-theme="paper"] .answer-line,body[data-theme="paper"] .icon-btn{color:var(--text)}body[data-theme="paper"] .icon-btn,body[data-theme="paper"] .q-progress,body[data-theme="paper"] .chat-bar,body[data-theme="paper"] .chat-bar textarea{background:var(--card2);border-color:var(--line)}body[data-theme="paper"] .opt.sel{background:#F1DEB5;border-color:#87602C}body[data-theme="paper"] .q-progress-fill{background:#DFC290}body[data-theme="paper"] .q-progress-text{color:var(--text)}
+
+/* 搜题结果：显示选项，并用统一橙色突出命中词 */
+.search-hit{background:#FFB547;color:#24170A;border-radius:3px;padding:0 1px;font-weight:700}
+.search-question{display:block;font-weight:600}
+.search-option{margin-top:3px;padding-left:8px;font-size:13px;line-height:1.4;color:var(--muted)}
+.search-option b{color:var(--text);font-weight:600}
+.result-item .search-option+.search-option{margin-top:2px}

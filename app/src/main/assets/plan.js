@@ -6,9 +6,9 @@ function beginSubset(bankId, ids, title) {
   const list=ids.filter(id=>live.has(id));
   if(!list.length) return toast('暂无可练习的题目');
   state.activeBankId=b.id;
-  window._draft={};
-  session={bankId:b.id,ids:list,index:0,mode:'ordered',scope:WRONG_SCOPE,temp:{},title};
-  go('practice');renderPractice();scrollToCard();
+  const last=(state.reviewLast||{})[b.id+'::'+title];
+  const at=last?list.indexOf(last):-1;
+  openPracticeSession({bankId:b.id,ids:list,index:Math.max(0,at),mode:'ordered',scope:WRONG_SCOPE,title});
 }
 window.Plan=(()=>{
   const layer=()=>$('#plan-sheet');
@@ -62,7 +62,7 @@ window.Plan=(()=>{
       <button class="btn ghost" id="plan-due" ${v.due.length?'':'disabled'}>到期复习 · ${v.due.length}</button><button class="btn ghost" id="plan-edit">修改计划</button>`);
     $('#pl-when').textContent=`${p.date} · 考前预留 ${p.reserve} 天复习`;
     $('#plan-edit').onclick=editor;
-    $('#plan-new').onclick=()=>{close();state.activeBankId=b.id;session={bankId:b.id,ids:v.ids,index:0,mode:'ordered',scope:b.id,title:'今日新题'};window._draft={};go('practice');renderPractice();scrollToCard();};
+    $('#plan-new').onclick=()=>{close();state.activeBankId=b.id;openPracticeSession({bankId:b.id,ids:v.ids,index:0,mode:'ordered',scope:b.id,title:'今日新题'});};
     $('#plan-due').onclick=()=>{close();startDueReview();};
   }
   function groups(b){

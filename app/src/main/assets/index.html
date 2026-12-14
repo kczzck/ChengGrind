@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>ChengGrind</title>
-<link rel="stylesheet" href="styles.css?v=98">
-<link rel="stylesheet" href="study.css?v=251">
+<link rel="stylesheet" href="styles.css?v=106">
+<link rel="stylesheet" href="study.css?v=253">
 </head>
 <body>
 <div id="app">
@@ -100,10 +100,8 @@
     </div>
 
     <div class="card setup-panel">
-      <div class="seg" id="mode-seg">
-        <button class="seg-btn" data-mode="random">随机抽题</button>
-        <button class="seg-btn on" data-mode="ordered">顺序刷题</button>
-      </div>
+      <h2 class="practice-mode-title">顺序练习</h2>
+      <div class="muted small">按题库顺序刷题，使用独立的作答记录。</div>
 
       <div class="ctl">
         <div class="ctl-head"><span>起点</span><em id="range-hint">本次范围：第 1 - 1000 题</em></div>
@@ -127,7 +125,24 @@
         </div>
       </div>
 
-      <button class="btn primary big start-cta" id="start-practice">开始练习</button>
+      <button class="btn primary big start-cta" id="start-practice">开始顺序练习</button>
+    </div>
+
+    <div class="card setup-panel" id="random-panel">
+      <h2 class="practice-mode-title">随机练习</h2>
+      <div class="muted small" id="random-status">尚未抽题 · 作答记录与顺序练习分开</div>
+      <div class="setup-progress" id="random-progress" hidden><i id="random-progress-fill"></i></div>
+      <button type="button" class="btn primary start-cta" id="resume-random" hidden>继续随机练习</button>
+      <div class="ctl">
+        <div class="ctl-head"><span>抽题设置</span><em>只用于重新抽题</em></div>
+        <div class="type-grid" id="random-types"></div>
+        <div class="chip-row random-counts" id="random-count-row" aria-label="随机抽题数量">
+          <button type="button" class="chip" data-random-count="50">50 题</button>
+          <button type="button" class="chip" data-random-count="100">100 题</button>
+          <button type="button" class="chip" data-random-count="all">全部</button>
+        </div>
+      </div>
+      <button type="button" class="btn start-cta" id="start-random">开始随机练习</button>
     </div>
 
     <div class="card exam-card">
@@ -454,6 +469,11 @@ D. 2(C0-C0)
         <button class="swatch" data-theme="red" aria-label="红色"><i style="background:#FF5D6C"></i></button>
         <button class="swatch" data-theme="purple" aria-label="紫色"><i style="background:#9B6BFF"></i></button>
       </div>
+      <div class="theme-custom">
+        <div class="row-between"><span class="muted small">自定义主题颜色</span><span class="theme-color-preview" id="theme-color-preview"></span></div>
+        <input id="theme-hue" type="range" min="0" max="360" step="1" aria-label="主题颜色无级调节">
+        <div class="row-between theme-hue-labels"><span>红</span><span>黄</span><span>绿</span><span>青</span><span>蓝</span><span>紫</span><span>红</span></div>
+      </div>
     </div>
 
     <div class="card coll" data-card="habit">
@@ -466,6 +486,7 @@ D. 2(C0-C0)
         <button class="chip on" data-habit="confidence">信心下注</button>
         <button class="chip on" data-habit="hesitation">犹豫曲线</button>
         <button class="chip on" data-habit="negHl">否定词高亮</button>
+        <button class="chip" data-habit="borderlessOptions" aria-pressed="false">无边框紧凑选项</button>
       </div>
       <button class="hint-toggle" id="habit-hint-btn">这三项是什么？<i>▾</i></button>
       <div class="hint-body collapsed" id="habit-hint">
@@ -852,10 +873,14 @@ D. 2(C0-C0)
 
   <!-- 答题卡 -->
   <div class="sheet hidden" id="sheet">
-    <div class="sheet-card">
-      <div class="sheet-head">
-        <h2>练习答题卡</h2>
-        <div class="muted small" id="sheet-stat">已提交 0 / 0 · 正确 0 · 错误 0</div>
+    <button type="button" class="answer-sheet-backdrop" id="close-sheet-backdrop" aria-label="关闭答题卡"></button>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-head answer-sheet-head">
+        <div>
+          <h2 id="sheet-title">练习答题卡</h2>
+          <div class="muted small" id="sheet-stat">已提交 0 / 0 · 正确 0 · 错误 0</div>
+        </div>
+        <button type="button" class="pill ghost-pill" id="btn-close-sheet-top">关闭</button>
       </div>
       <div class="legend">
         <span class="lg cur">当前</span>
@@ -863,7 +888,7 @@ D. 2(C0-C0)
         <span class="lg wrong">错误</span>
         <span class="lg todo">未答</span>
       </div>
-      <div class="grid-cells" id="sheet-grid"></div>
+      <div id="sheet-scroll"><div class="grid-cells" id="sheet-grid"></div></div>
       <div class="btn-row">
         <button class="btn ghost" id="btn-redo-bank">↻ 整库重练</button>
         <button class="btn primary" id="btn-close-sheet">关闭</button>
@@ -879,6 +904,7 @@ D. 2(C0-C0)
         <h1>问 AI</h1>
       </div>
       <div class="chat-actions">
+        <button class="pill" id="chat-emoji-toggle" aria-pressed="true">😊 表情开</button>
         <button class="pill" id="btn-chat-history">记录</button>
         <button class="pill" id="btn-chat-new">＋ 新对话</button>
       </div>
@@ -895,15 +921,15 @@ D. 2(C0-C0)
       <button id="btn-chat-send">发送</button>
     </div>
   </section>
+</div>
 
-  <nav class="tabbar">
+  <nav class="tabbar" aria-label="主导航">
     <button class="tab on" data-tab="home"><span>▦</span>首页</button>
     <button class="tab" data-tab="setup"><span>🎓</span>练习</button>
     <button class="tab" data-tab="import"><span>⤓</span>导入</button>
     <button class="tab" data-tab="chat"><span>✦</span>问 AI</button>
     <button class="tab" data-tab="me"><span>⚙</span>我的</button>
   </nav>
-</div>
 <script src="banks.js"></script>
 <div class="night-mask hidden" id="night-pop">
   <div class="night-card">
@@ -932,10 +958,10 @@ D. 2(C0-C0)
 <div class="sheet hidden study-modal" id="memo-sheet"><div class="sheet-card"></div></div>
 <div class="sheet hidden study-modal" id="plan-sheet"><div class="sheet-card"></div></div>
 <div class="sheet hidden study-modal" id="insights-sheet"><div class="sheet-card"></div></div>
-<script src="plan.js?v=251"></script>
+<script src="plan.js?v=262"></script>
 <script src="reading.js?v=251"></script>
 <script src="memo.js?v=251"></script>
 <script src="insights.js?v=251"></script>
-<script src="app.js?v=251"></script>
+<script src="app.js?v=263"></script>
 </body>
 </html>

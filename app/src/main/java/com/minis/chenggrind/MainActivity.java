@@ -80,8 +80,11 @@ public class MainActivity extends Activity {
                     int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
                     if (id > 0) top = getResources().getDimensionPixelSize(id);
                 }
+                float density = getResources().getDisplayMetrics().density;
+                int topCss = Math.round(top / density);
+                int bottomCss = Math.round(bottom / density);
                 view.evaluateJavascript(
-                        "window.__SAFE_TOP='" + top + "px';window.__SAFE_BOTTOM='" + bottom + "px';", null);
+                        "window.__SAFE_TOP='" + topCss + "px';window.__SAFE_BOTTOM='" + bottomCss + "px';if(window.applyInsets)applyInsets();", null);
             }
         });
         // 关键：没有 WebChromeClient 时，alert/confirm 和 <input type=file> 全部无效

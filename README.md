@@ -2,7 +2,7 @@
 
 **纯本地、离线、无广告的 Android 刷题 App**。单选 / 多选 / 判断 / 简答，答题卡、错题本、收藏夹、模拟考试、逐题正确率，题库自己导入。
 
-**v2.5.0** 新增按题库制定的考试计划、顽固错题专项练习、学习日历与报告。答题时可以开启专注模式，调整字号，切换米黄色护眼主题。解析下方可以写笔记，也可以用自选的 AI 接口生成记忆口诀。 [查看更新日志](CHANGELOG.md)
+**v2.6.3 重大更新：过渡动画重点优化。** 底栏切换更稳，返回练习有淡入过渡；随机和顺序作答分开，随机可按原题序续刷。新增无边框紧凑选项，答题卡可从顶部关闭。 [查看更新日志](CHANGELOG.md)
 
 [![Release](https://img.shields.io/github/v/release/kczzck/ChengGrind?label=release&color=4f7cff)](https://github.com/kczzck/ChengGrind/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/kczzck/ChengGrind/total?color=4f7cff)](https://github.com/kczzck/ChengGrind/releases)
@@ -170,6 +170,10 @@ B. 选项二
 
 MIT，见 LICENSE。题干内容由使用者自行提供，仓库不附带任何第三方题库。
 ## 发布记录
+
+### [v2.6.3 · 重大更新：过渡动画重点优化](https://github.com/kczzck/ChengGrind/releases/tag/v2.6.3)
+
+相较 v2.5.0，重点改善底栏和答题页切换、随机续刷与答题卡操作。详见 [更新日志](CHANGELOG.md)。
 
 ### [v2.5.0 · 备考计划与学习报告](CHANGELOG.md)
 
