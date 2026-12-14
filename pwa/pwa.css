@@ -1,0 +1,104 @@
+/* ChengGrind · PWA/Safari 版式补丁（主屏幕全屏 / 安全区 / 键盘 / 触感）
+ * 只在 <html class="pwa"> 时生效 —— 由 pwa-bridge.js 无条件添加（Safari 标签页与主屏幕窗口同一套版式），
+ * 桌面浏览器预览与 Android 完全不受影响。加载顺序必须在 styles.css / study.css 之后。 */
+
+/* ---------- 1. 满幅（full bleed）：铺满到状态栏/Home 指示条下面 ---------- */
+/* 普通页面用浏览器文档滚动，不把 html/body 锁成两个滚动容器。 */
+html.pwa{height:auto;min-height:100%;overflow-x:hidden;overflow-y:auto;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html.pwa body{
+  height:auto;
+  min-height:100vh;
+  padding-bottom:calc(var(--tabh, 60px) + 10px);
+  overflow:visible;
+  -webkit-touch-callout:none;            /* 长按不弹“拷贝/共享”气泡（输入框除外，见下） */
+  touch-action:manipulation;             /* 干掉双击缩放的 300ms 等待 */
+}
+html.pwa #app{max-width:760px;margin:0 auto}
+/* 屏幕内容区：底部留出 tabbar + Home 指示条，顶部留出刘海/状态栏 */
+html.pwa .screen{
+  padding-top:calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 18px);
+  padding-bottom:4px;
+}
+html.pwa #screen-home{padding-top:calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 26px)}
+/* 底部导航：固定到底 + 安全区 padding（原样式已算 min(...,56px)，iOS 只需保证背景铺到底） */
+html.pwa .tabbar{padding-bottom:calc(6px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)))}
+/* 输入框保留选择/长按菜单（题目要能复制） */
+html.pwa textarea,html.pwa input,html.pwa .q-text,html.pwa .msg,html.pwa .analysis{
+  -webkit-user-select:text;user-select:text;-webkit-touch-callout:default;
+}
+/* 按钮类元素禁止选中 + 去掉点击灰块 */
+html.pwa button,html.pwa .tab,html.pwa .chip,html.pwa .pill,html.pwa .opt,html.pwa .swatch,html.pwa .cell{
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+/* iOS 上 <16px 的输入框会触发自动放大：把真正会被聚焦的输入控件抬到 16px */
+html.pwa textarea,html.pwa input[type="text"],html.pwa input[type="search"],
+html.pwa input:not([type]){font-size:16px}
+html.pwa .chat-bar textarea{font-size:16px;line-height:1.3}
+html.pwa .search-input{font-size:16px}
+/* 文件选择框保持可点：`hidden` 的原生 input 在 WKWebView 里点 label 有时不触发
+   系统文件面板（UIDelegate runOpenPanel 要求真实的用户手势）——不 display:none，挪到屏幕外 */
+html.pwa input[type="file"][hidden]{
+  display:block!important;position:absolute!important;left:-10000px!important;top:0!important;
+  width:1px;height:1px;opacity:0;pointer-events:none;
+}
+html.pwa .file-btn{position:relative}
+
+/* ---------- 2. 键盘：浮动输入栏（AI 问答页）----------
+   app.js 的 syncKbd() 会写 --kb（键盘高度）并加 body.kbd；
+   bridge 用 visualViewport 量高度 → iOS 上输入栏贴在键盘上沿，tabbar 留在原位被盖住。 */
+html.pwa body.kbd #screen-chat{
+  bottom:var(--kb, 0px);
+  padding-bottom:6px;                      /* 键盘上沿不要再垫 Home 指示条 */
+  transition:none;                         /* 跟手，别做动画（iOS 键盘动画自带曲线） */
+}
+html.pwa body.kbd #screen-chat .chat-bar{
+  margin-top:4px;
+  box-shadow:0 -6px 24px rgba(0,0,0,.18);
+}
+html.pwa #screen-chat .chat-bar{
+  padding-bottom:calc(8px + min(var(--safe-bottom, 0px), 34px));  /* 无键盘时给 Home 条留位 */
+}
+html.pwa body.kbd #screen-chat .chat-bar{padding-bottom:8px}
+html.pwa #screen-chat .chat-list{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+/* 弹层：跟着键盘抬，但不超过可视区 */
+html.pwa body.kbd .sheet{padding-bottom:calc(12px + var(--kb, 0px))}
+html.pwa body.kbd .sheet-card{max-height:calc(100dvh - var(--kb, 0px) - 28px)}
+html.pwa .sheet-card{max-height:calc(100dvh - var(--safe-top, 0px) - 24px)}
+
+/* ---------- 3. 滚动容器：iOS 惯性 + 不把整页顶飞 ---------- */
+html.pwa .sheet,html.pwa .sheet-card,html.pwa .chat-list,html.pwa #search-results{
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+}
+/* 答题卡左右滑动：明确告诉 WebKit 这是横向手势，避免和页面回弹打架 */
+html.pwa .q-card{touch-action:pan-y;will-change:transform}
+
+/* ---------- 4. 深度/圆角在 iOS 上的观感微调（仅视觉，不动布局）---------- */
+html.pwa .card{border-radius:22px}
+html.pwa .msg{-webkit-backface-visibility:hidden}
+/* 底部 tabbar 用毛玻璃观感更 iOS，但保持主题色可选（默认关，避免和 6 套主题冲突） */
+html.pwa .tabbar{backdrop-filter:none}
+
+/* ---------- 5. 深色模式下的状态栏文字（原生 setBars 已改，这里只是兜底）---------- */
+html.pwa body{color-scheme:dark}
+html.pwa body[data-theme="white"],html.pwa body[data-theme="paper"]{color-scheme:light}
+
+/* ---------- 6. 安全区极小（无刘海）时不留空档 ---------- */
+@supports (padding: env(safe-area-inset-bottom)){
+  html.pwa .tabbar{padding-bottom:calc(6px + env(safe-area-inset-bottom, 0px))}
+}
+
+/* 网页上的返回入口：不依赖 Safari 工具栏，专注模式也保留。 */
+html.pwa .web-backbar{
+  position:sticky;top:var(--safe-top, env(safe-area-inset-top, 0px));z-index:25;
+  display:flex;align-items:center;margin-bottom:8px;background:var(--bg);
+}
+html.pwa .web-back{min-height:44px;min-width:76px;padding:8px 12px;touch-action:manipulation}
+html.pwa .web-back:disabled{opacity:.42;cursor:default}
+html.pwa #screen-chat .web-backbar{flex:0 0 auto;position:relative;top:auto}
+html.pwa body.in-focus{padding-bottom:calc(12px + var(--safe-bottom,0px))}
+html.pwa #app{overflow-x:visible}
+html.pwa #web-modal-back{position:fixed;top:calc(var(--safe-top,0px) + 6px);left:calc(var(--safe-left,0px) + 12px);z-index:250;background:var(--card);color:var(--text);border-color:var(--accent)}
+html.pwa #web-modal-back[hidden]{display:none!important}
+html.pwa .sheet-card{max-height:calc(100dvh - var(--safe-top,0px) - 68px)}
+html.pwa #screen-chat .chat-bar{padding-bottom:8px}

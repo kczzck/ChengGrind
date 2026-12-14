@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<!-- PWA（Safari「添加到主屏幕」）：满幅、黑色半透明状态栏、独立窗口 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ChengGrind">
+<meta name="application-name" content="ChengGrind">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no,email=no,address=no">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0b0f16">
+<!-- 内容安全策略（纯浏览器版，没有原生壳拦截，靠 CSP 兜底）：
+     · 只允许加载本包内的脚本/样式 —— 任何远端 script 一律拒绝（无 https: 源）
+     · 不允许 object/iframe/表单/base 改写
+     · connect-src 只留 https:（AI 直连，浏览器里就是普通 fetch + CORS，没有代理）
+     · manifest / worker 必须是 'self'，否则 manifest 与离线 Service Worker 会被拒
+     file:/minis: 是为本地预览（Minis 内打开）保留的本地源。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: minis:; style-src 'self' file: minis: 'unsafe-inline'; img-src 'self' file: minis: data: blob:; font-src 'self' file: minis: data:; media-src 'self' file: minis: data: blob:; connect-src 'self' file: minis: https: http://localhost:* http://127.0.0.1:*; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; manifest-src 'self' file: minis:; worker-src 'self' file: minis: blob:">
+<title>ChengGrind</title>
+<!-- Web App Manifest（相对路径：随便放在哪个子目录/域名下都能装） -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+<link rel="mask-icon" href="icons/icon-maskable-512.png" color="#5b8cff">
+<link rel="stylesheet" href="styles.css?v=263">
+<link rel="stylesheet" href="study.css?v=263">
+<link rel="stylesheet" href="pwa.css?v=263">
+</head>
+<body>
+<button type="button" id="web-modal-back" class="pill ghost-pill web-back" data-web-back hidden aria-label="关闭当前弹层">← 返回</button>
+<div id="app">
+
+  <!-- ============ 首页 ============ -->
+  <section class="screen" id="screen-home">
+    <div class="home-top">
+      <div>
+        <div class="home-date" id="home-date">—</div>
+        <h1 class="home-greet" id="home-greet">今天</h1>
+      </div>
+      <button class="home-search" id="btn-search" aria-label="搜题">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.2"/><path d="m16 16 4.2 4.2"/></svg>
+      </button>
+    </div>
+    <div class="heat-strip" id="heat-strip"></div>
+
+    <div class="card hero">
+      <div class="hero-text">
+        <div class="hero-cap">今日目标</div>
+        <div class="hero-num"><b id="hero-done">0</b><span id="hero-goal">/50 题</span></div>
+        <p class="muted small hero-sub" id="home-sub">继续练习、考试或查看学习记录</p>
+      </div>
+      <div class="hero-ring-wrap">
+        <svg viewBox="0 0 64 64" class="hero-ring" aria-hidden="true">
+          <circle cx="32" cy="32" r="27" class="ring-track"></circle>
+          <circle cx="32" cy="32" r="27" class="ring-fill" id="hero-ring-fill"></circle>
+        </svg>
+        <div class="hero-ring-pct" id="hero-pct">0%</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sec-head">
+        <h3 class="section-title">今日学习状态</h3>
+        <button class="mini-link" id="home-map-btn">完成度地图 ›</button>
+      </div>
+      <div class="bank-line">
+        <div class="muted small">当前题库</div>
+        <div class="bank-name" id="home-bank">—</div>
+      </div>
+      <div class="stat-row">
+        <div class="stat-box">
+          <div class="muted small">今日练题</div>
+          <div class="stat-num" id="home-today">0 题</div>
+        </div>
+        <div class="stat-box" id="home-due-box" role="button">
+          <div class="muted small">待复习 <span style="opacity:.6">· 点击开始</span></div>
+          <div class="stat-num" id="home-wrong">0 题</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="home-start">▶ 继续练习</button>
+        <button class="btn ghost" id="home-wrongs">⚠ 错题复习</button>
+      </div>
+    </div>
+
+    <div class="card study-hub">
+      <button id="pl-home"><b id="pl-title">考试倒计时</b><span id="pl-task"></span><b>›</b></button>
+      <div class="study-links">
+<button id="pl-cal"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2"/></svg><span>学习日历</span></button><button id="pl-report"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V9"/></svg><span>学习报告</span></button><button id="pl-notes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg><span>刷题笔记</span></button><button id="pl-challenge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5v5c0 4-6 7-9 8-3-1-9-4-9-8V8zM12 8v5m0 3v.2"/></svg><span id="pl-hard">顽固错题</span></button></div></div>
+    <div class="grid2">
+      <button class="tile" data-go="wrong"><div class="tile-num" id="tile-wrong">0</div><div class="tile-label">错题本</div><div class="muted small">复习错题</div></button>
+      <button class="tile" data-go="fav"><div class="tile-num" id="tile-fav">0</div><div class="tile-label">收藏夹</div><div class="muted small">查看收藏</div></button>
+      <button class="tile" data-go="banks"><div class="tile-num" id="tile-banks">0</div><div class="tile-label">题库管理</div><div class="muted small">管理题库</div></button>
+      <button class="tile" data-go="stats"><div class="tile-num" id="tile-done">0</div><div class="tile-label">学习记录</div><div class="muted small">查看统计</div></button>
+    </div>
+  </section>
+
+  <!-- ============ 练习（设置） ============ -->
+  <section class="screen" id="screen-setup">
+    <div class="web-backbar"><button type="button" class="pill ghost-pill web-back" data-web-back>← 返回</button></div>
+    <div class="page-head row-between">
+      <div>
+        <div class="kicker">Practice</div>
+        <h1>练习</h1>
+      </div>
+      <button class="pill" id="btn-map">完成度地图</button>
+    </div>
+
+    <div class="card bank-card">
+      <div class="bank-card-top">
+        <div style="min-width:0">
+          <div class="muted small">当前题库</div>
+          <div class="setup-bank" id="setup-bank">—</div>
+        </div>
+        <button class="btn ghost small-btn" id="btn-bank-switch">切换</button>
+      </div>
+      <div class="muted small" id="setup-bank-sub" style="margin-top:10px">—</div>
+      <div class="setup-progress" id="setup-progress"><i id="setup-progress-fill"></i></div>
+      <div class="muted small" id="setup-bank-sub2" style="margin-top:12px">—</div>
+      <div class="setup-progress alt" id="setup-progress2"><i id="setup-progress2-fill"></i></div>
+    </div>
+
+    <div class="card setup-panel">
+      <h2 class="practice-mode-title">顺序练习</h2>
+      <div class="muted small">按题库顺序刷题，使用独立的作答记录。</div>
+
+      <div class="ctl">
+        <div class="ctl-head"><span>起点</span><em id="range-hint">本次范围：第 1 - 1000 题</em></div>
+        <div class="chip-row">
+          <button class="chip" data-start="resume">继续</button>
+          <button class="chip" data-start="zero">从头</button>
+        </div>
+      </div>
+
+      <div class="ctl">
+        <div class="ctl-head"><span>题型</span><em id="type-hint">全部</em></div>
+        <div class="type-grid" id="type-grid"></div>
+      </div>
+
+      <div class="ctl">
+        <div class="ctl-head"><span>题量</span><em id="count-hint">全部</em></div>
+        <div class="chip-row" id="count-row">
+          <button class="chip" data-count="50">50 题</button>
+          <button class="chip" data-count="100">100 题</button>
+          <button class="chip" data-count="all">全部</button>
+        </div>
+      </div>
+
+      <button class="btn primary big start-cta" id="start-practice">开始顺序练习</button>
+    </div>
+
+    <div class="card setup-panel" id="random-panel">
+      <h2 class="practice-mode-title">随机练习</h2>
+      <div class="muted small" id="random-status">尚未抽题 · 作答记录与顺序练习分开</div>
+      <div class="setup-progress" id="random-progress" hidden><i id="random-progress-fill"></i></div>
+      <button type="button" class="btn primary start-cta" id="resume-random" hidden>继续随机练习</button>
+      <div class="ctl">
+        <div class="ctl-head"><span>抽题设置</span><em>只用于重新抽题</em></div>
+        <div class="type-grid" id="random-types"></div>
+        <div class="chip-row random-counts" id="random-count-row" aria-label="随机抽题数量">
+          <button type="button" class="chip" data-random-count="50">50 题</button>
+          <button type="button" class="chip" data-random-count="100">100 题</button>
+          <button type="button" class="chip" data-random-count="all">全部</button>
+        </div>
+      </div>
+      <button type="button" class="btn start-cta" id="start-random">开始随机练习</button>
+    </div>
+
+    <div class="card exam-card">
+      <div class="exam-head">
+        <div>
+          <div class="exam-title">模拟考试</div>
+          <div class="muted small" style="margin-top:3px">考试中不判分，交卷统一评分</div>
+        </div>
+        <button class="btn ghost small-btn" id="exam-toggle">展开</button>
+      </div>
+      <div id="exam-body" class="hidden">
+        <div class="ctl" style="border-top:none;padding-top:14px">
+          <div class="ctl-head"><span>抽题数量</span></div>
+          <div class="chip-row" id="exam-count-row">
+            <button class="chip" data-examcount="20">20 题</button>
+            <button class="chip" data-examcount="50">50 题</button>
+            <button class="chip" data-examcount="100">100 题</button>
+            <button class="chip" data-examcount="all">全部</button>
+          </div>
+        </div>
+        <div class="ctl">
+          <div class="ctl-head"><span>出题顺序</span></div>
+          <div class="chip-row" id="exam-order-row">
+            <button class="chip" data-examorder="shuffle">乱序抽题</button>
+            <button class="chip" data-examorder="ordered">按题号顺序</button>
+          </div>
+        </div>
+        <button class="btn primary big" id="start-exam" style="margin-top:18px">开始考试</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 答题页 ============ -->
+  <section class="screen" id="screen-practice">
+    <div class="web-backbar"><button type="button" class="pill ghost-pill web-back" data-web-back>← 返回</button></div>
+    <div class="page-head row-between">
+      <div>
+        <div class="kicker">Practice</div>
+        <h1>练习模式</h1>
+      </div>
+      <div class="practice-head-right">
+        <button class="pill ghost-pill" id="btn-edit-q">✎ 编辑</button>
+        <button class="pill ghost-pill" id="btn-practice-setup">设置</button>
+        <div class="pill" id="practice-rate">0%</div>
+      </div>
+    </div>
+
+    <div class="card q-card" id="q-card">
+      <div class="q-top">
+        <div class="q-progress" id="q-index">
+          <div class="q-progress-fill" id="q-progress-fill"></div>
+          <span class="q-progress-text" id="q-progress-text">1 / 1000</span>
+        </div>
+        <div class="q-tools"><button class="mini-link" id="focus-btn">专注</button>
+          <button class="icon-btn" id="btn-fav" title="收藏">☆</button>
+          <button class="icon-btn" id="btn-sheet" title="答题卡">≡</button>
+          <button class="icon-btn" id="btn-skip" title="斩题">斩</button>
+        </div>
+      </div>
+      <div class="q-meta">
+        <div class="pill small-pill" id="q-type">单选题</div>
+        <div class="pill small-pill" id="q-stat">新题</div>
+        <div class="pill small-pill warn hidden" id="q-warn">易错</div>
+      </div>
+      <div class="q-text" id="q-text">—</div>
+      <div class="conf-row hidden" id="conf-row">
+        <span class="muted small">有把握吗</span>
+        <button class="chip tiny" data-conf="sure">确定</button>
+        <button class="chip tiny" data-conf="unsure">不确定</button>
+      </div>
+      <div class="options" id="q-options"></div>
+
+      <div class="btn-row short-judge hidden" id="short-judge">
+        <button class="btn ghost" id="short-wrong">✘ 没答对</button>
+        <button class="btn primary" id="short-right">✔ 答对了</button>
+      </div>
+
+      <div class="btn-row action-row">
+        <button class="btn ghost" id="btn-analysis">☰ 查看解析</button>
+        <button class="btn primary" id="btn-submit">✔ 提交答案</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-prev">← 上一题</button>
+        <button class="btn ghost" id="btn-next">下一题 →</button>
+      </div>
+      <div class="btn-row single">
+        <button class="btn ghost redo" id="btn-redo-one">↻ 本题重练</button>
+      </div>
+      <div class="btn-row single">
+        <button class="btn primary" id="btn-exam-submit" style="display:none">交卷</button>
+      </div>
+
+      <div id="result-box" class="result hidden">
+        <div class="verdict" id="verdict">回答正确</div>
+        <div class="cause-row hidden" id="cause-row">
+          <span class="muted small">错因</span>
+          <button class="cause-chip" data-cause="unknown">不会</button>
+          <button class="cause-chip" data-cause="misread">看错题</button>
+          <button class="cause-chip" data-cause="guess">蒙的</button>
+        </div>
+        <div class="answer-line" id="answer-line"></div>
+        <div class="analysis-title">解析</div>
+        <div class="analysis" id="analysis">暂无解析</div>
+        <div id="memo-inline" hidden></div><div class="btn-row" id="memo-actions"><button class="btn ghost" id="memo-write">写笔记</button><button class="btn ghost" id="memo-ai">✦ AI 口诀</button></div>
+        <div class="ai-ana-row" id="ai-ana-row">
+          <button class="ai-ana-btn" id="btn-ai-ana">✦ AI 生成解析</button>
+        </div>
+        <div class="ai-draft hidden" id="ai-ana-draft">
+          <div class="ai-draft-tag">AI 生成 · 还没保存</div>
+          <div class="ai-draft-text" id="ai-draft-text"></div>
+          <div class="btn-row">
+            <button class="btn ghost" id="btn-ai-ana-discard">不要</button>
+            <button class="btn primary" id="btn-ai-ana-save">保存解析</button>
+          </div>
+        </div>
+        <div class="btn-row single" style="margin-top:16px">
+          <button class="btn ghost" id="btn-make-var">✦ 举一反三</button>
+        </div>
+        <div class="muted small" style="text-align:center;margin-top:6px">实验功能，可能出现异常，还在更新</div>
+      </div>
+    </div>
+  </section>
+
+<!-- ============ 导入格式说明 ============ -->
+  <!-- 文本解析预览 -->
+  <div class="sheet hidden" id="preview-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>识别结果</h2>
+        <div class="muted small" id="preview-summary">—</div>
+      </div>
+      <div class="muted small" id="preview-warn"></div>
+      <div class="result-list" id="preview-list"></div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-preview-cancel">取消</button>
+        <button class="btn primary" id="btn-preview-ok">确认导入</button>
+      </div>
+    </div>
+  </div>
+
+  <section class="screen" id="screen-guide">
+    <div class="web-backbar"><button type="button" class="pill ghost-pill web-back" data-web-back>← 返回</button></div>
+    <div class="page-head row-between">
+      <div>
+        <div class="kicker">Import guide</div>
+        <h1>格式说明</h1>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">一、让 AI 帮你整理题库</h3>
+      <p class="muted small">
+        把题库文件（Word / PDF / Excel / TXT / 网页复制的文字都行）连同下面这段提示词一起发给 AI（ChatGPT / DeepSeek / 豆包都行），
+        <b>让它直接产出一个 .json 文件</b>，保存到手机后用上面的「选择文件」导入，比手动复制粘贴更稳、也不容易截断。
+      </p>
+      <p class="muted small">
+        提示词里已经写明：只输出 JSON、必须能原样存成 .json 文件、题型怎么标、答案怎么写、判断题可省略选项、没有答案就留空。
+      </p>
+      <button class="btn primary" id="btn-copy-ai-prompt" style="margin-top:12px">复制提示词（让 AI 生成 .json 文件）</button>
+      <button class="btn ghost" id="btn-copy-ai-prompt-text" style="margin-top:10px">复制纯文本版（AI 不能产文件时用）</button>
+      <p class="muted small" style="margin-top:10px">
+        <b>能直接生成文件、用第一个按钮：</b>豆包、腾讯元宝、ChatGPT、通义千问（文件模式）、Kimi（探索版）。<br>
+        <b>只能吐文字、用第二个按钮：</b>DeepSeek 网页版、大部分没有文件功能的对话页——它给的是 JSON 文本，你复制保存成 <code>题库.json</code> 再导入。
+      </p>
+      <p class="muted small" style="margin-top:10px">
+        AI 输出常带 ```json 代码块或前后说明文字，本 App 会自动剥掉；中文引号、末尾逗号也会自动修正。
+        如果 AI 只给了文字、没给文件：把回复里那段 JSON 存成 <code>题库.json</code>，用「选择文件」导入即可。
+      </p>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">二、支持的三种结构</h3>
+      <p class="muted small">导入页会自动识别，粘哪一种都行：</p>
+      <div class="code-box">① 单题数组
+[ {题1}, {题2} ]
+
+② 单题库对象
+{ "name": "题库名", "questions": [ {题1} ] }
+
+③ 多题库（备份用）
+{ "banks": [ { "name": "...", "questions": [] } ] }</div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">三、每道题的字段</h3>
+      <table class="field-table">
+        <tr><th>字段</th><th>必填</th><th>说明</th></tr>
+        <tr><td>type</td><td>是</td><td>SINGLE 单选 / MULTIPLE 多选 / JUDGE 判断 / SHORT 简答</td></tr>
+        <tr><td>question</td><td>是</td><td>题干文字</td></tr>
+        <tr><td>options</td><td>选择判断题必填</td><td>{"key":"A","text":"内容"} 或 ["内容1","内容2"]（自动编号 A/B/C）</td></tr>
+        <tr><td>answer</td><td>是</td><td>数组，可写选项 key（"A"）或选项原文（判断题写 "正确"）</td></tr>
+        <tr><td>analysis</td><td>否</td><td>解析，答题后展示</td></tr>
+        <tr><td>number</td><td>否</td><td>题号，缺省按顺序显示</td></tr>
+        <tr><td>id</td><td>否</td><td>唯一标识，缺省自动生成</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">四、四种题型示例</h3>
+      <div class="muted small">单选题</div>
+      <div class="code-box">{"type":"SINGLE","number":"1","question":"SS4改型电力机车的轴列式是？",
+ "options":[{"key":"A","text":"B0-B0"},{"key":"B","text":"2(B0-B0)"},
+            {"key":"C","text":"C0-C0"},{"key":"D","text":"2(C0-C0)"}],
+ "answer":["B"],"analysis":"SS4 改为两节，每节两组三轴转向架。"}</div>
+
+      <div class="muted small" style="margin-top:12px">多选题</div>
+      <div class="code-box">{"type":"MULTIPLE","question":"下列属于走行部的有？",
+ "options":["车体","转向架","牵引电机悬挂","受电弓"],
+ "answer":["B","C"],"analysis":"车体、受电弓不属于走行部。"}</div>
+
+      <div class="muted small" style="margin-top:12px">判断题（options 可省略，自动生成 正确/错误）</div>
+      <div class="code-box">{"type":"JUDGE","question":"总风遮断阀安装在中继阀的管座上。( )",
+ "answer":["正确"],"analysis":"接受中立电空阀控制。"}</div>
+
+      <div class="muted small" style="margin-top:12px">简答题（作答后自评对错）</div>
+      <div class="code-box">{"type":"SHORT","question":"简述轴列式的含义。",
+ "answer":["用字母和数字表示机车走行部结构特点的方法"]}</div>
+
+      <button class="btn primary" id="btn-copy-sample" style="margin-top:14px">复制示例到剪贴板</button>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">五、常见错误</h3>
+      <p class="muted small">
+        · 只能用英文双引号 " "，中文引号 “ ” 会解析失败<br>
+        · 最后一个字段后不能留逗号<br>
+        · 文件保存成 UTF-8，否则中文乱码<br>
+        · 判断题 answer 写「正确 / 错误」或「A / B」都行<br>
+        · 同名题库不会覆盖，会新增「xxx（导入2）」
+      </p>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">六、直接粘纯文本（免 AI）</h3>
+      <p class="muted small">不用 JSON 也行。按下面的排版粘进来，会自动识别并先给你看识别结果，确认后才入库：</p>
+      <div class="code-box">1. SS4改型电力机车的轴列式是？
+A. B0-B0
+B. 2(B0-B0)
+C. C0-C0
+D. 2(C0-C0)
+答案：B
+解析：两节，每节两组三轴。
+
+2、总风遮断阀安装在中继阀的管座上。
+答案：正确</div>
+      <p class="muted small">
+        识别规则：<br>
+        · 每道题以 <code>1.</code> <code>2、</code> <code>3)</code> 这类题号开头<br>
+        · 选项以 <code>A.</code> <code>B、</code> 开头，<b>每个选项单独一行</b><br>
+        · 答案行写 <code>答案：B</code> / <code>正确答案：B、C</code> / <code>答案：正确</code> 都行<br>
+        · 解析行写 <code>解析：…</code>，可以多行<br>
+        · 判断题只写答案不写选项，会自动补上「正确/错误」<br>
+        · 识别不了的：答案藏在题干里（如“…是（ B ）”）、选项挤在一行、没有题号
+      </p>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title">七、导入之后</h3>
+      <p class="muted small">
+        成功会提示「新增「xxx」1000 题」并自动切换过去。<br>
+        题库在「我的 → 题库管理」里切换或删除。<br>
+        所有数据只存在本机，不上传服务器。
+      </p>
+    </div>
+  </section>
+
+  <!-- ============ 导入 ============ -->
+  <section class="screen" id="screen-import">
+    <div class="web-backbar"><button type="button" class="pill ghost-pill web-back" data-web-back>← 返回</button></div>
+    <div class="page-head">
+      <div class="kicker">Import</div>
+      <h1>导入</h1>
+    </div>
+    <div class="warn-box">
+      <span class="warn-icon">⚠️</span>
+      <span>导入优先用下面的「粘贴题库」：JSON 直接导入，纯文本也能自动识别。<b>AI 智能导入是备用方案</b>——内置 AI 比较轻，大文件（尤其 PDF）又慢又容易卡，能用文件转好的 JSON 就别用它。</span>
+    </div>
+    <div class="card">
+      <h3 class="section-title">粘贴题库</h3>
+      <p class="muted small">JSON 直接导入；也可以直接粘「1.题干 A.xx B.xx 答案：B 解析：…」这种纯文本，自动识别后再确认。</p>
+      <p class="muted small">支持常见刷题 App 的 JSON 题库格式：题目数组、单个题库对象，或多题库 {"banks":[...]}。字段：number / type / question / options / answer / analysis。</p>
+      <textarea id="import-text" placeholder='[{"number":"1","type":"SINGLE","question":"题干","options":[{"key":"A","text":"选项A"}],"answer":["A"],"analysis":"解析"}]'></textarea>
+      <div class="btn-row">
+        <button class="btn primary" id="btn-import-text">导入文本</button>
+        <label class="btn ghost file-btn">选择文件<input type="file" id="import-file" accept=".json,.txt" hidden></label>
+      </div>
+      <div class="muted small" id="import-msg"></div>
+      <button class="btn ghost" id="btn-open-guide" style="margin-top:12px">📖 查看格式说明</button>
+    </div>
+<div class="card">
+      <h3 class="section-title">✨ AI 智能导入</h3>
+      <p class="muted small">上传 PDF / Word / Excel / TXT / JSON，内置 AI 按本软件的题库结构整理、校验后直接导入；同时把标准 JSON 备份到「下载/ChengGrind」。</p>
+      <div class="btn-row">
+        <label class="btn primary file-btn">选择文件并转换<input type="file" id="aiimp-file" accept=".pdf,.docx,.xlsx,.xls,.txt,.md,.csv,.json" hidden></label>
+        <button class="btn ghost" id="aiimp-help">能转成什么样？</button>
+      </div>
+      <div class="muted small" id="aiimp-msg" style="margin-top:10px"></div>
+      <div class="aiimp-note">⚠️ 本软件很轻量：内置 AI 导入适合<b>小文件</b>（建议 1000 题以内、10 MB 以下）。<b>PDF 尤其慢、容易卡住</b>——大题库请先在电脑上转成 JSON，再用「粘贴题库 → 选择文件」导入。</div>
+      <div class="aiimp-prog hidden" id="aiimp-prog">
+        <div class="aiimp-bar"><i id="aiimp-fill"></i></div>
+        <div class="aiimp-row">
+          <span class="muted small" id="aiimp-pct">准备中…</span>
+          <button class="btn ghost aiimp-cancel" id="aiimp-cancel">取消导入</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 我的 ============ -->
+  <section class="screen" id="screen-me">
+    <div class="web-backbar"><button type="button" class="pill ghost-pill web-back" data-web-back>← 返回</button></div>
+    <div class="page-head">
+      <div class="kicker">Me</div>
+      <h1>我的</h1>
+    </div>
+    <div class="card">
+      <div class="theme-head">
+        <h3 class="section-title" style="margin:0">主题</h3>
+        <span class="muted small" id="theme-cur">深色</span>
+      </div>
+      <div class="theme-swatches" id="theme-row">
+        <button class="swatch" data-theme="dark" aria-label="深色"><i style="background:#16213A"></i></button>
+        <button class="swatch" data-theme="paper" aria-label="护眼"><i style="background:#EED7A8">护</i></button>
+        <button class="swatch" data-theme="white" aria-label="白色"><i style="background:#F4F6FB"></i></button>
+        <button class="swatch" data-theme="green" aria-label="绿色"><i style="background:#22C58B"></i></button>
+        <button class="swatch" data-theme="blue" aria-label="蓝色"><i style="background:#4A83FF"></i></button>
+        <button class="swatch" data-theme="red" aria-label="红色"><i style="background:#FF5D6C"></i></button>
+        <button class="swatch" data-theme="purple" aria-label="紫色"><i style="background:#9B6BFF"></i></button>
+      </div>
+      <div class="theme-custom">
+        <div class="row-between"><span class="muted small">自定义主题颜色</span><span class="theme-color-preview" id="theme-color-preview"></span></div>
+        <input id="theme-hue" type="range" min="0" max="360" step="1" aria-label="主题颜色无级调节">
+        <div class="row-between theme-hue-labels"><span>红</span><span>黄</span><span>绿</span><span>青</span><span>蓝</span><span>紫</span><span>红</span></div>
+      </div>
+    </div>
+
+    <div class="card coll" data-card="habit">
+      <button class="coll-head" data-coll="habit"><span class="coll-title">答题习惯</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <div class="chip-grid c2">
+        <button class="chip on" data-habit="autoNext">答对自动下一题</button>
+        <button class="chip on" data-habit="swipe">左右滑动切题</button>
+        <button class="chip on" data-habit="sound">答题音效</button>
+        <button class="chip on" data-habit="combo">连对激励</button>
+        <button class="chip on" data-habit="confidence">信心下注</button>
+        <button class="chip on" data-habit="hesitation">犹豫曲线</button>
+        <button class="chip on" data-habit="negHl">否定词高亮</button>
+        <button class="chip" data-habit="borderlessOptions" aria-pressed="false">无边框紧凑选项</button>
+      </div>
+      <button class="hint-toggle" id="habit-hint-btn">这三项是什么？<i>▾</i></button>
+      <div class="hint-body collapsed" id="habit-hint">
+        信心下注：答题前可选「确定 / 不确定」，不确定却答对的题算「侥幸」，明天重新出现。<br>
+        犹豫曲线：在学习数据里画出最近几十题的答题耗时，答得变慢往往早于正确率下跌。<br>
+        否定词高亮：题干里的「不 / 非 / 未 / 不得」自动加底色，判断题最容易看漏的就是这几个字。
+      </div>
+      <div class="muted small sub-title">答题震动强度</div>
+      <div class="chip-grid c4" id="vibrate-row">
+        <button class="chip" data-vib="off">关</button>
+        <button class="chip" data-vib="weak">弱</button>
+        <button class="chip on" data-vib="mid">中</button>
+        <button class="chip" data-vib="strong">强</button>
+      </div>
+      <div class="muted small sub-title">错题移出（连对几次）</div>
+      <div class="chip-grid c4" id="wrongout-row">
+        <button class="chip" data-wrongout="0">关</button>
+        <button class="chip on" data-wrongout="2">2 次</button>
+        <button class="chip" data-wrongout="3">3 次</button>
+        <button class="chip" data-wrongout="5">5 次</button>
+      </div>
+      <div class="hint-body" style="margin-top:10px">在「错题复习」里连续答对这么多次，这题就从错题本移出；作答历史、正确率都保留，中途答错重新计数。</div>
+      <div class="muted small sub-title">选项顺序</div>
+      <div class="chip-grid c2" id="opt-shuffle-row">
+        <button class="chip on" data-optorder="fixed">按题库顺序</button>
+        <button class="chip" data-optorder="shuffle">每次乱序</button>
+      </div>
+      <div class="hint-body">乱序只打乱选项的显示位置（会重新标 A/B/C/D），答案判定不变，专门防「记住 B 在第 3 个」。</div>
+      <div class="muted small sub-title">每日目标（题）</div>
+      <div class="chip-grid c4" id="goal-row">
+        <button class="chip" data-goal="20">20</button>
+        <button class="chip on" data-goal="50">50</button>
+        <button class="chip" data-goal="80">80</button>
+        <button class="chip" data-goal="120">120</button>
+      </div>
+    </div>
+
+    <div class="card coll" data-card="data">
+      <button class="coll-head" data-coll="data"><span class="coll-title">学习数据</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <div class="muted small" id="study-time">平均每题 —</div>
+      <div class="muted small" id="study-cause" style="margin-top:6px">错因分布：—</div>
+      <div class="muted small" id="study-due" style="margin-top:6px">待复习：—</div>
+      <div id="study-hes-wrap" class="hidden" style="margin-top:12px">
+        <div class="muted small" id="study-hes-label">犹豫曲线</div>
+        <svg id="study-hes" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="card coll" data-card="look">
+      <button class="coll-head" data-coll="look"><span class="coll-title">外观偏好</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <div class="sub-label">
+        <span class="muted small">题目颜色</span>
+        <span class="muted small" id="q-color-cur">默认</span>
+      </div>
+      <div class="color-swatches" id="q-color-row">
+        <button class="swatch" data-qcolor="default" aria-label="默认"><i class="dot" style="background:var(--text)">A</i></button>
+        <button class="swatch" data-qcolor="white" aria-label="白"><i class="dot" style="background:var(--c-white)">A</i></button>
+        <button class="swatch" data-qcolor="green" aria-label="绿"><i class="dot" style="background:var(--c-green)">A</i></button>
+        <button class="swatch" data-qcolor="blue" aria-label="蓝"><i class="dot" style="background:var(--c-blue)">A</i></button>
+        <button class="swatch" data-qcolor="red" aria-label="红"><i class="dot" style="background:var(--c-red)">A</i></button>
+        <button class="swatch" data-qcolor="purple" aria-label="紫"><i class="dot" style="background:var(--c-purple)">A</i></button>
+      </div>
+
+      <div class="sub-label">
+        <span class="muted small">选项颜色</span>
+        <span class="muted small" id="opt-color-cur">默认</span>
+      </div>
+      <div class="color-swatches" id="opt-color-row">
+        <button class="swatch" data-optcolor="default" aria-label="默认"><i class="dot" style="background:var(--text)">A</i></button>
+        <button class="swatch" data-optcolor="white" aria-label="白"><i class="dot" style="background:var(--c-white)">A</i></button>
+        <button class="swatch" data-optcolor="green" aria-label="绿"><i class="dot" style="background:var(--c-green)">A</i></button>
+        <button class="swatch" data-optcolor="blue" aria-label="蓝"><i class="dot" style="background:var(--c-blue)">A</i></button>
+        <button class="swatch" data-optcolor="red" aria-label="红"><i class="dot" style="background:var(--c-red)">A</i></button>
+        <button class="swatch" data-optcolor="purple" aria-label="紫"><i class="dot" style="background:var(--c-purple)">A</i></button>
+      </div>
+
+      <div class="muted small sub-title">题目字号</div>
+      <div class="chip-grid c4" id="q-size-row">
+        <button class="chip" data-qsize="small">小</button>
+        <button class="chip" data-qsize="standard">标准</button>
+        <button class="chip" data-qsize="large">大</button>
+        <button class="chip" data-qsize="xlarge">特大</button>
+      </div>
+      <div class="muted small sub-title">选项字号</div>
+      <div class="chip-grid c3" id="opt-size-row">
+        <button class="chip" data-optsize="small">小</button>
+        <button class="chip" data-optsize="standard">标准</button>
+        <button class="chip" data-optsize="large">大</button>
+      </div>
+      <div class="muted small sub-title">选项样式</div>
+      <div class="chip-grid c2" id="opt-compact-row">
+        <button class="chip" data-compact="0">标准间距</button>
+        <button class="chip" data-compact="1">紧凑选项</button>
+      </div>
+    </div>
+    <div class="card coll" data-card="ai">
+      <button class="coll-head" data-coll="ai"><span class="coll-title">AI 接口</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <div class="muted small" style="line-height:1.6">兼容 OpenAI 格式的接口都行（官方 / 中转 / 本地）。Key 只存在这台手机上，不进安装包、不上传。</div>
+      <input class="ai-input" id="ai-base" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="接口地址，如 https://api.openai.com/v1">
+      <input class="ai-input" id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="API Key">
+      <input class="ai-input" id="ai-model" type="text" autocomplete="off" spellcheck="false" placeholder="模型名，如 gpt-4o-mini">
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-ai-save">保存</button>
+        <button class="btn ghost" id="btn-ai-test">测试连接</button>
+      </div>
+      <div class="muted small" id="ai-status" style="margin-top:8px">未配置</div>
+    </div>
+
+    <div class="card coll" data-card="tools">
+      <button class="coll-head" data-coll="tools"><span class="coll-title">功能与档案</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <button class="row-item" id="me-backup"><span>导出完整备份</span><em>题库 + 记录 + 设置</em></button>
+      <button class="row-item" id="me-restore-file"><span>从备份恢复</span><em>选 .json 文件</em></button>
+      <input type="file" id="restore-file" accept=".json,application/json" hidden>
+      <button class="row-item" id="me-clear-one"><span>清除本库作答记录</span><em>题目保留</em></button>
+      <button class="row-item" id="me-rename-bank"><span>重命名当前题库</span><em>改个好认的名字</em></button>
+      <button class="row-item" id="me-delete-bank"><span>删除当前题库</span><em>连题目一起删</em></button>
+      <button class="row-item" id="me-export"><span>导出题库</span><em>JSON 备份</em></button>
+      <button class="row-item" id="me-restore-prev"><span>恢复上次记录</span><em>误清空时用</em></button>
+      <button class="row-item" id="me-guide"><span>导入格式说明</span><em>JSON 怎么写</em></button>
+      <button class="row-item" id="me-banks"><span>题库管理</span><em>切换 / 查看</em></button>
+      <button class="row-item" id="me-fix"><span>补全解析（AI）</span><em>批量补解析</em></button>
+      <button class="row-item" id="me-wipe"><span>清空全部数据</span><em>含题库，谨慎</em></button>
+    </div>
+    <div class="card coll" data-card="about">
+      <button class="coll-head" data-coll="about"><span class="coll-title">关于</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <div class="about-box">
+        <div class="about-name">ChengGrind</div>
+        <div class="muted small"><span id="me-ver">v2.0.9</span> · 本地离线刷题工具</div>
+        <div class="muted small" id="me-store">存储：—</div>
+        <div class="muted small">选完即判 · 随时重练 · 数据只在本机，不上传</div>
+        <button class="about-link" id="about-github">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38l-.01-1.49c-2.23.48-2.7-.95-2.7-.95-.36-.93-.89-1.18-.89-1.18-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.23 1.88.87 2.34.67.07-.52.28-.88.5-1.08-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48l-.01 2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+          <span>github.com/kczzck/ChengGrind</span>
+        </button>
+        <div class="muted small">开源 · MIT License · 有想法欢迎提 Issue</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 学习记录 ============ -->
+  <section class="screen" id="screen-stats">
+    <div class="web-backbar"><button type="button" class="pill ghost-pill web-back" data-web-back>← 返回</button></div>
+    <div class="page-head row-between">
+      <div>
+        <div class="kicker">Progress</div>
+        <h1>学习记录</h1>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="stat-row">
+        <div class="stat-box">
+          <div class="muted small">累计作答</div>
+          <div class="stat-num" id="st-total">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="muted small">正确率</div>
+          <div class="stat-num" id="st-rate">—</div>
+        </div>
+      </div>
+      <div class="stat-row">
+        <div class="stat-box">
+          <div class="muted small">今日</div>
+          <div class="stat-num" id="st-today">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="muted small">连续天数</div>
+          <div class="stat-num" id="st-streak">0</div>
+        </div>
+      </div>
+      <div class="muted small" id="st-bank" style="margin-top:12px">—</div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title" style="margin-top:0">最近 7 天</h3>
+      <div class="week-bars" id="st-week"></div>
+      <div class="muted small" id="st-week-sum">—</div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title" style="margin-top:0">复习队列</h3>
+      <div class="muted small" id="st-due">—</div>
+      <div class="due-bars" id="st-due-bars"></div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title" style="margin-top:0">错因分布</h3>
+      <div class="cause-bars" id="st-cause"></div>
+    </div>
+
+    <div class="card">
+      <div class="sec-head">
+        <h3 class="section-title" style="margin:0 0 12px">最近作答</h3>
+        <span class="muted small" id="st-recent-sum">—</span>
+      </div>
+      <div id="st-recent"></div>
+    </div>
+  </section>
+
+  <!-- 搜索 -->
+  <div class="sheet hidden" id="search-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head"><h2>搜题</h2></div>
+      <div class="search-row">
+        <input id="search-input" class="search-input" enterkeyhint="search"
+               placeholder="输入关键词，如 总风遮断阀 / 紧急制动" />
+        <button class="btn primary search-go" id="btn-do-search">搜索</button>
+      </div>
+      <div class="chip-row" id="search-scope-row">
+        <button class="chip on" data-scope="all">全库</button>
+        <button class="chip" data-scope="wrong">错题</button>
+        <button class="chip" data-scope="fav">收藏</button>
+      </div>
+      <div class="muted small" id="search-hint">输入关键词后按搜索，题干 / 选项 / 答案 / 解析都会被检索</div>
+      <div id="search-results" class="result-list"></div>
+      <button class="btn ghost" id="btn-close-search">关闭</button>
+    </div>
+  </div>
+
+  <!-- 收藏夹 -->
+  <div class="sheet hidden" id="fav-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>收藏夹</h2>
+        <div class="muted small" id="fav-sub">—</div>
+      </div>
+      <div id="fav-list" class="result-list"></div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-close-fav">关闭</button>
+        <button class="btn primary" id="btn-fav-practice">收藏专项练习</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 考试成绩 -->
+  <div class="sheet hidden" id="exam-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head"><h2>本次成绩</h2></div>
+      <div class="score-big" id="exam-score">0</div>
+      <div class="muted small" id="exam-summary">—</div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-exam-close">关闭</button>
+        <button class="btn primary" id="btn-exam-review">逐题看解析</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自定义确认框 -->
+  <div class="sheet hidden" id="confirm-sheet">
+    <div class="sheet-card confirm-card">
+      <div class="confirm-text" id="confirm-text">确定吗？</div>
+      <div class="btn-row">
+        <button class="btn ghost" id="confirm-no">取消</button>
+        <button class="btn primary" id="confirm-yes">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 编辑本题 -->
+  <div class="sheet hidden" id="qedit-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>编辑本题</h2>
+        <div class="muted small">只改这一道题，题库和作答记录都保留</div>
+      </div>
+      <div class="chip-row" id="qedit-type">
+        <button class="chip" data-qtype="SINGLE">单选</button>
+        <button class="chip" data-qtype="MULTIPLE">多选</button>
+        <button class="chip" data-qtype="JUDGE">判断</button>
+        <button class="chip" data-qtype="SHORT">简答</button>
+      </div>
+      <div class="qe-label">题干</div>
+      <textarea id="qedit-question" class="qe-area" placeholder="题目内容"></textarea>
+      <div id="qedit-opt-wrap">
+        <div class="qe-label">选项</div>
+        <div id="qedit-options"></div>
+        <button class="btn ghost qe-add" id="qedit-add-opt">＋ 添加选项</button>
+      </div>
+      <div class="qe-label" id="qedit-ans-label">答案</div>
+      <input id="qedit-answer" class="rename-input" placeholder="填选项字母，如 A 或 B、C" autocomplete="off" />
+      <div class="chip-row hidden" id="qedit-judge-row">
+        <button class="chip" data-judge="正确">正确</button>
+        <button class="chip" data-judge="错误">错误</button>
+      </div>
+      <div class="qe-label">解析</div>
+      <textarea id="qedit-analysis" class="qe-area qe-short" placeholder="可留空"></textarea>
+      <button class="btn danger qe-del" id="qedit-delete">删除本题</button>
+      <div class="btn-row">
+        <button class="btn ghost" id="qedit-cancel">取消</button>
+        <button class="btn primary" id="qedit-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 重命名题库 -->
+  <div class="sheet hidden" id="rename-sheet">
+    <div class="sheet-card confirm-card">
+      <div class="confirm-text" id="rename-title">重命名题库</div>
+      <input id="rename-input" class="rename-input" maxlength="40" placeholder="题库名称" autocomplete="off" />
+      <div class="btn-row">
+        <button class="btn ghost" id="rename-no">取消</button>
+        <button class="btn primary" id="rename-yes">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 题库列表 -->
+  <div class="sheet hidden" id="map-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>完成度地图</h2>
+        <div class="muted small" id="map-sub">—</div>
+      </div>
+      <div class="muted small" style="margin:8px 0 2px">记忆温度 · 越冷越该复习</div>
+      <div class="map-legend muted small">
+        <span><i class="lg hot"></i>刚答过</span>
+        <span><i class="lg warm"></i>还热</span>
+        <span><i class="lg cool"></i>渐凉</span>
+        <span><i class="lg cold"></i>该复习</span>
+        <span><i class="lg"></i>没做过</span>
+        <span><i class="lg" style="box-shadow:inset 0 0 0 1.5px rgba(255,107,107,.85)"></i>答错过</span>
+      </div>
+      <div class="map-grid" id="map-grid"></div>
+      <div class="btn-row"><button class="btn ghost" id="btn-map-close">关闭</button></div>
+    </div>
+  </div>
+
+  <div class="sheet hidden" id="fix-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>补全解析</h2>
+        <div class="muted small" id="fix-sub">—</div>
+      </div>
+      <div class="muted small">① 复制提示词粘给 AI；② 把返回的 JSON 粘到下面；③ 点合并（只写解析，不动作答记录）。<br>配好「AI 接口」后，可以直接点下面的「AI 自动补全」，一次跑完整库。</div>
+      <div class="btn-row"><button class="btn ghost" id="btn-fix-prompt">复制提示词</button></div>
+      <div class="btn-row"><button class="btn primary" id="btn-fix-ai">AI 自动补全</button></div>
+      <div class="muted small" id="fix-status"></div>
+      <textarea id="fix-input" class="qe-area" placeholder='[{"number":"12","analysis":"..."}]'></textarea>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-fix-close">关闭</button>
+        <button class="btn primary" id="btn-fix-merge">合并解析</button>
+      </div>
+    </div>
+  </div>
+
+
+  <div class="sheet hidden" id="chat-hist-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>对话记录</h2>
+        <div class="muted small" id="chat-hist-sub">—</div>
+      </div>
+      <div class="result-list" id="chat-hist-list"></div>
+      <div class="btn-row"><button class="btn ghost" id="btn-chat-hist-close">关闭</button></div>
+    </div>
+  </div>
+  <div class="sheet hidden" id="var-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>变式题</h2>
+        <div class="muted small" id="var-sub">—</div>
+      </div>
+      <div class="muted small">① 复制提示词粘给 AI；② 把返回的 JSON 粘到下面；③ 点加入题库（追加到当前题库末尾，原有题目和作答记录不动）。</div>
+      <div class="btn-row"><button class="btn ghost" id="btn-var-prompt">复制提示词</button></div>
+      <textarea id="var-input" class="qe-area" placeholder='[{"question":"...","type":"JUDGE","answer":["正确"],"analysis":"..."}]'></textarea>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-var-close">关闭</button>
+        <button class="btn primary" id="btn-var-merge">加入题库</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet hidden" id="bank-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>选择题库</h2>
+        <div class="muted small" id="bank-sheet-sub">点一行切换</div>
+      </div>
+      <div id="bank-list"></div>
+      <button class="btn danger" id="btn-del-bank">删除当前题库</button>
+      <button class="btn primary" id="btn-close-bank">关闭</button>
+    </div>
+  </div>
+
+  <!-- 答题卡 -->
+  <div class="sheet hidden" id="sheet">
+    <button type="button" class="answer-sheet-backdrop" id="close-sheet-backdrop" aria-label="关闭答题卡"></button>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-head answer-sheet-head">
+        <div>
+          <h2 id="sheet-title">练习答题卡</h2>
+          <div class="muted small" id="sheet-stat">已提交 0 / 0 · 正确 0 · 错误 0</div>
+        </div>
+        <button type="button" class="pill ghost-pill" id="btn-close-sheet-top">关闭</button>
+      </div>
+      <div class="legend">
+        <span class="lg cur">当前</span>
+        <span class="lg right">正确</span>
+        <span class="lg wrong">错误</span>
+        <span class="lg todo">未答</span>
+      </div>
+      <div id="sheet-scroll"><div class="grid-cells" id="sheet-grid"></div></div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-redo-bank">↻ 整库重练</button>
+        <button class="btn primary" id="btn-close-sheet">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ AI 问答 ============ -->
+  <section class="screen" id="screen-chat">
+    <div class="web-backbar"><button type="button" class="pill ghost-pill web-back" data-web-back>← 返回</button></div>
+    <div class="page-head row-between chat-head">
+      <div>
+        <div class="kicker">Ask</div>
+        <h1>问 AI</h1>
+      </div>
+      <div class="chat-actions">
+        <button class="pill" id="chat-emoji-toggle" aria-pressed="true">😊 表情开</button>
+        <button class="pill" id="btn-chat-history">记录</button>
+        <button class="pill" id="btn-chat-new">＋ 新对话</button>
+      </div>
+    </div>
+    <div class="chat-list" id="chat-list"></div>
+    <div class="chat-quick">
+      <button class="chip tiny" data-ask="explain">解释当前题</button>
+      <button class="chip tiny" data-ask="wrong">我为什么做错</button>
+      <button class="chip tiny" data-ask="related">相关知识点</button>
+    </div>
+    <div class="muted small chat-ctx" id="chat-ctx"></div>
+    <div class="chat-bar">
+      <textarea id="chat-input" rows="1" placeholder="问点什么…"></textarea>
+      <button id="btn-chat-send">发送</button>
+    </div>
+  </section>
+</div>
+
+  <nav class="tabbar" aria-label="主导航">
+    <button class="tab on" data-tab="home"><span>▦</span>首页</button>
+    <button class="tab" data-tab="setup"><span>🎓</span>练习</button>
+    <button class="tab" data-tab="import"><span>⤓</span>导入</button>
+    <button class="tab" data-tab="chat"><span>✦</span>问 AI</button>
+    <button class="tab" data-tab="me"><span>⚙</span>我的</button>
+  </nav>
+<script src="banks.js"></script>
+<div class="night-mask hidden" id="night-pop">
+  <div class="night-card">
+    <div class="night-moon">🌙</div>
+    <div class="night-title">这么晚了还在刷</div>
+    <div class="night-text">给你了给你了，这考试该你考的好啊。</div>
+    <div class="night-text dim">对了，夜间刷题要保护好眼睛哦。</div>
+    <div class="night-btns">
+      <button class="btn ghost" id="night-sleep">睡了</button>
+      <button class="btn primary" id="night-more">再刷两道</button>
+    </div>
+  </div>
+</div>
+<!-- AI 导入结果说明 -->
+  <div class="sheet hidden" id="aiimp-sheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2 id="aiimp-title">AI 导入完成</h2>
+        <div class="muted small" id="aiimp-sub">已导入题库并生成 JSON 备份</div>
+      </div>
+      <div id="aiimp-body" class="muted small"></div>
+      <button class="btn primary" id="aiimp-close">知道了</button>
+    </div>
+  </div>
+
+<div class="sheet hidden study-modal" id="memo-sheet"><div class="sheet-card"></div></div>
+<div class="sheet hidden study-modal" id="plan-sheet"><div class="sheet-card"></div></div>
+<div class="sheet hidden study-modal" id="insights-sheet"><div class="sheet-card"></div></div>
+<script src="plan.js?v=262"></script>
+<script src="reading.js?v=251"></script>
+<script src="memo.js?v=251"></script>
+<script src="insights.js?v=251"></script>
+<script src="pwa-bridge.js?v=263"></script>
+<script src="app.js?v=263"></script>
+</body>
+</html>
