@@ -22,7 +22,25 @@ ATTR_IDS = {
     'allowBackup': 0x01010280,
     'usesCleartextTraffic': 0x010104ec,
     'maxSdkVersion': 0x01010271,
+    'resource': 0x01010025,
 }
+
+# 资源 ID 由 gen_res.py 生成（aapt2 link 的 R.java）后写在 build/res_ids.txt；
+# 拿不到时退回老的单 drawable 资源表布局（ic_launcher=0x7f010000）
+RES_IDS = {'ic_launcher': 0x7f010000, 'cg_widget_info': 0x7f050000}
+_ids_file = os.path.join(os.getcwd(), 'build', 'res_ids.txt')
+if os.path.exists(_ids_file):
+    for _line in open(_ids_file):
+        _line = _line.strip()
+        if not _line or '=' not in _line:
+            continue
+        _k, _v = _line.split('=', 1)
+        try:
+            RES_IDS[_k.strip()] = int(_v.strip(), 16)
+        except ValueError:
+            pass
+ICON_ID = RES_IDS.get('ic_launcher', 0x7f010000)
+INFO_ID = RES_IDS.get('cg_widget_info', 0x7f050000)
 
 pool = StringPool()
 S = pool.strings
@@ -71,8 +89,8 @@ nodes = [
     Node('ns', 1, prefix=PREFIX, uri=URI),
     start('manifest', [
         plain_attr('package', PKG),
-        attr('versionCode', 86, 0x10),
-        attr('versionName', '2.6.3'),
+        attr('versionCode', 88, 0x10),
+        attr('versionName', '2.7.1'),
     ]),
     start('uses-sdk', [attr('minSdkVersion', 26, 0x10), attr('targetSdkVersion', 34, 0x10)]),
     end('uses-sdk'),
@@ -85,7 +103,7 @@ nodes = [
     end('uses-permission'),
     start('application', [
         attr('label', LABEL),
-        attr('icon', 0x7f010000, 0x01),
+        attr('icon', ICON_ID, 0x01),
         attr('theme', '@android:style/Theme.Material.NoActionBar'),
         attr('allowBackup', True, 0x12),
         attr('usesCleartextTraffic', True, 0x12),
@@ -102,6 +120,22 @@ nodes = [
     end('category'),
     end('intent-filter'),
     end('activity'),
+    # 桌面小组件（桌面今日进度 + 待复习，点击打开）
+    start('receiver', [
+        attr('name', 'com.minis.chenggrind.WidgetProvider'),
+        attr('exported', True, 0x12),
+        attr('label', 'ChengGrind 今日'),
+    ]),
+    start('intent-filter', []),
+    start('action', [attr('name', 'android.appwidget.action.APPWIDGET_UPDATE')]),
+    end('action'),
+    end('intent-filter'),
+    start('meta-data', [
+        attr('name', 'android.appwidget.provider'),
+        attr('resource', INFO_ID, 0x01),
+    ]),
+    end('meta-data'),
+    end('receiver'),
     end('application'),
     end('manifest'),
     Node('nsend', 1, prefix=PREFIX, uri=URI),

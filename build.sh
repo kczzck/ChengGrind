@@ -1,8 +1,8 @@
 #!/bin/sh
-# ChengGrind 一键构建：不依赖 Android SDK / Gradle，只要 JDK(8+) 和 python3
+# ChengGrind 一键构建：需要 JDK 11+、Python 3 和 Android Build Tools aapt2
 #
 # 需要的 jar 放进 tools/（不随仓库分发，请自行下载）：
-#   android.jar   Android SDK 平台包（android-34 或 30 均可）
+#   android.jar   Android SDK 平台包（android-34 或更新）
 #   r8.jar        https://maven.google.com/com/android/tools/r8/8.3.37/r8-8.3.37.jar
 # 要签名再加：
 #   apksig.jar    com.android.tools.build:apksig:8.3.1
@@ -24,24 +24,22 @@ for j in android.jar r8.jar; do
   [ -f "$T/$j" ] || { echo "缺少 $T/$j（见脚本头部说明）"; exit 1; }
 done
 
-rm -rf "$B"; mkdir -p "$B/cls" "$B/dex" "$STAGE/build/dex" "$STAGE/res/drawable"
-
-# 1) Java -> dex
-javac --release 8 -nowarn -cp "$T/android.jar" -d "$B/cls" \
-      "$APP/java/com/minis/chenggrind/MainActivity.java"
-java -cp "$T/r8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$T/android.jar" \
-     --output "$B/dex" "$B"/cls/com/minis/chenggrind/*.class
-
-# 2) 清单 / 资源表
-python3 "$T/gen_manifest.py" "$STAGE/build/AndroidManifest.xml"
-python3 "$T/gen_res.py" "$STAGE/res/resources.arsc"
-
-# 3) 组装工程副本（结构同 project/：assets/ res/ build/）
+rm -rf "$B"
+mkdir -p "$B/cls" "$STAGE/build/dex"
 cp -r "$APP/assets" "$STAGE/assets"
-cp "$APP/res/drawable/ic_launcher.png" "$STAGE/res/drawable/"
-cp "$B/dex/classes.dex" "$STAGE/build/dex/classes.dex"
-python3 "$T/pack.py" "$STAGE"
-cp "$STAGE/build/app_unsigned.apk" "$B/app_unsigned.apk"
+mkdir -p "$STAGE/res_src"
+for d in drawable layout values xml; do cp -r "$APP/res/$d" "$STAGE/res_src/"; done
+(
+  cd "$STAGE"
+  python3 "$T/gen_res.py" "$STAGE/res/resources.arsc"
+  [ -f build/gen/com/minis/chenggrind/R.java ] || { echo '需要可运行的 Android Build Tools aapt2'; exit 1; }
+  python3 "$T/gen_manifest.py" "$STAGE/build/AndroidManifest.xml"
+)
+javac --release 8 -nowarn -cp "$T/android.jar" -d "$B/cls" \
+  "$APP"/java/com/minis/chenggrind/*.java "$STAGE/build/gen/com/minis/chenggrind/R.java"
+java -cp "$T/r8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$T/android.jar" \
+  --output "$STAGE/build/dex" "$B"/cls/com/minis/chenggrind/*.class
+python3 "$T/pack.py" "$STAGE" "$B/app_unsigned.apk"
 
 # 4) 签名（可选）
 KS=${KS:-$ROOT/keys/ks.p12}

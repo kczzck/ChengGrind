@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cg_widget_desc">今日进度、待复习，点一下直接开刷</string>
+    <string name="cg_widget_title">ChengGrind</string>
+</resources>

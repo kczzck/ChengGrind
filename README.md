@@ -2,7 +2,7 @@
 
 **纯本地、离线、无广告的 Android 刷题 App**。单选 / 多选 / 判断 / 简答，答题卡、错题本、收藏夹、模拟考试、逐题正确率，题库自己导入。
 
-**v2.6.3 重大更新：过渡动画重点优化。** 底栏切换更稳，返回练习有淡入过渡；随机和顺序作答分开，随机可按原题序续刷。新增无边框紧凑选项，答题卡可从顶部关闭。 [查看更新日志](CHANGELOG.md)
+**v2.7.1 · 超级重大更新：学习增强与进度同步。** 首次正确率和重练正确率独立统计，新增错题复活、知识掌握度、桌面小组件及跨设备进度同步。 [查看更新日志](CHANGELOG.md)
 
 [![Release](https://img.shields.io/github/v/release/kczzck/ChengGrind?label=release&color=4f7cff)](https://github.com/kczzck/ChengGrind/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/kczzck/ChengGrind/total?color=4f7cff)](https://github.com/kczzck/ChengGrind/releases)
@@ -11,7 +11,7 @@
 
 ### [🌐 网页体验版](https://idyllic-sorbet-f75b83.netlify.app/)
 
-网页版供 iOS 非越狱用户使用。安卓用户尽量直接 [下载我打包好的 APK](https://github.com/kczzck/ChengGrind/releases/latest)。
+网页版目前为 v2.6.3，供 iOS 非越狱用户使用。安卓用户尽量直接 [下载我打包好的 APK](https://github.com/kczzck/ChengGrind/releases/latest)。
 
 > 网页版和 Android 安装包均不附带题库。首次使用请在「导入」页添加自己的题库。
 
@@ -108,11 +108,11 @@ build.sh                                                一键构建（JDK + pyt
 
 ## 构建
 
-本项目**不依赖 Android SDK / Gradle**，JDK（8+）+ python3 就能出包：
+构建需要 JDK 11+、Python 3、Android 平台包和 Android Build Tools 的 `aapt2`（加入 PATH，或通过 `AAPT2` 指定路径）。不需要 Gradle：
 
 ```bash
 # 1) 准备两个 jar 放进 tools/（不随仓库分发）
-#    android.jar  Android SDK 平台包（android-30 或 34 均可）
+#    android.jar  Android SDK 平台包（android-34 或更新）
 #    r8.jar       https://maven.google.com/com/android/tools/r8/8.3.37/r8-8.3.37.jar
 
 # 2) 构建（未签名包 -> build/app_unsigned.apk）
@@ -126,7 +126,7 @@ keytool -genkeypair -keystore keys/ks.p12 -storetype PKCS12 -alias app \
 KS_PASS=你的密码 KS_ALIAS=app sh build.sh     # -> dist/ChengGrind_vX.Y.Z.apk
 ```
 
-构建流水线：`javac` → `r8/D8` → `gen_manifest.py`（手写 AXML）→ `gen_res.py`（最小 arsc）→ `pack.py`（4 字节对齐打包）→ `Sign.java`（apksig v1+v2+v3）。
+构建流水线：`javac` → `r8/D8` → `gen_manifest.py`（手写 AXML）→ `gen_res.py`（用 aapt2 编译桌面小组件资源）→ `pack.py`（4 字节对齐打包）→ `Sign.java`（apksig v1+v2+v3）。
 
 想用 Android Studio 也行：把 `app/src/main/*` 按标准 Gradle 工程摆好，`assets/`、`res/`、`AndroidManifest.xml`（按 `gen_manifest.py` 里的内容改写成普通 XML）都能直接搬。
 

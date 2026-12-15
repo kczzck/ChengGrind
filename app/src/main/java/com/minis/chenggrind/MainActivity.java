@@ -19,6 +19,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private long lastBack = 0;
+    /** 桌面小组件点进来的路由（home / due），等页面加载完交给前端 window.__widgetRoute() */
+    private String pendingRoute = "";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -85,6 +87,7 @@ public class MainActivity extends Activity {
                 int bottomCss = Math.round(bottom / density);
                 view.evaluateJavascript(
                         "window.__SAFE_TOP='" + topCss + "px';window.__SAFE_BOTTOM='" + bottomCss + "px';if(window.applyInsets)applyInsets();", null);
+                flushRoute();
             }
         });
         // 关键：没有 WebChromeClient 时，alert/confirm 和 <input type=file> 全部无效
@@ -149,6 +152,7 @@ public class MainActivity extends Activity {
         }
         web.addJavascriptInterface(new Store(this), "NativeStore");
         web.addJavascriptInterface(new Bars(this), "NativeUI");
+        pendingRoute = routeOf(getIntent());
         if (android.os.Build.VERSION.SDK_INT >= 19
                 && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
@@ -243,6 +247,56 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 回到前台时用已有快照重画一次小组件（真数据由前端 NativeUI.widget() 推）
+        try { HomeWidget.renderAll(this); } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        pendingRoute = routeOf(intent);
+        if (pendingRoute.length() > 0) flushRoute();
+    }
+
+    /** 从启动 Intent 里取桌面小组件的路由 */
+    private String routeOf(Intent i) {
+        try {
+            if (i == null) return "";
+            String r = i.getStringExtra(HomeWidget.EXTRA_ROUTE);
+            if (r == null) return "";
+            r = r.trim();
+            if (r.length() == 0 || r.length() > 24) return "";
+            for (int k = 0; k < r.length(); k++) {
+                char ch = r.charAt(k);
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))) return "";
+            }
+            return r;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 把待处理路由推给前端；前端没实现 window.__widgetRoute 就静默丢弃 */
+    private void flushRoute() {
+        if (web == null || pendingRoute.length() == 0) return;
+        try {
+            web.evaluateJavascript("(function(){try{if(window.__widgetRoute)return String(window.__widgetRoute('"
+                    + pendingRoute + "'));return 'nojs';}catch(e){return 'err';}})()", null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 给 NativeUI.takeRoute() 用：取一次就消费掉 */
+    String takeRoute() {
+        String r = pendingRoute;
+        pendingRoute = "";
+        return r;
+    }
+
     /** 主题切换时同步状态栏/导航栏颜色 */
     public static class Bars {
         private final android.app.Activity act;
@@ -310,6 +364,51 @@ public class MainActivity extends Activity {
                 out.flush();
                 out.close();
                 return f.getAbsolutePath();
+            } catch (Throwable t) {
+                return "";
+            }
+        }
+
+        /**
+         * 桌面小组件数据推送（前端每次作答/回前台调一次）。
+         * day 用前端本地日期 yyyy-MM-dd（todayStr()），done 今日已做，goal 每日目标，due 待复习数。
+         * 返回 "ok:<day>:<done>/<goal>:<due>:w<实例数>"，没装小组件时 w0 也是正常结果。
+         */
+        @android.webkit.JavascriptInterface
+        public String widget(final String day, final int done, final int goal, final int due) {
+            try {
+                return HomeWidget.push(act, day, done, goal, due);
+            } catch (Throwable t) {
+                return "error:" + t.getClass().getSimpleName();
+            }
+        }
+
+        /** 一键固定到桌面：拉系统确认框。返回 pinned / unsupported / denied */
+        @android.webkit.JavascriptInterface
+        public String pinWidget() {
+            try {
+                return HomeWidget.pin(act);
+            } catch (Throwable t) {
+                return "error:" + t.getClass().getSimpleName();
+            }
+        }
+
+        /** 当前小组件快照（JSON），前端可用来判断是否需要重推 */
+        @android.webkit.JavascriptInterface
+        public String widgetState() {
+            try {
+                return HomeWidget.stateJson(act);
+            } catch (Throwable t) {
+                return "{}";
+            }
+        }
+
+        /** 桌面小组件点进来时带的路由："due"（有到期题）/ "home"；取一次就清空 */
+        @android.webkit.JavascriptInterface
+        public String takeRoute() {
+            try {
+                if (act instanceof MainActivity) return ((MainActivity) act).takeRoute();
+                return "";
             } catch (Throwable t) {
                 return "";
             }
