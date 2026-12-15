@@ -20,7 +20,7 @@
 (function () {
   'use strict';
   var W = window, D = document;
-  var VERSION = '2.6.3-pwa.1';
+  var VERSION = '2.7.1-pwa.1';
 
   var IS_STANDALONE = false;
   try {

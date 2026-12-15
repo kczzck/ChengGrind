@@ -15,7 +15,7 @@
 
 /* 缓存名一律带自己的前缀：activate 只按这个前缀清理，同源其它应用的缓存不碰 */
 const CACHE_PREFIX = 'chenggrind-shell-';
-const CACHE = CACHE_PREFIX + 'v2.6.3-1';
+const CACHE = CACHE_PREFIX + 'v2.7.1-1';
 
 /* 预缓存清单：一律用相对路径（随部署目录走），不带 ?v= 查询串 */
 const SHELL = [
@@ -32,6 +32,9 @@ const SHELL = [
   './reading.js',
   './memo.js',
   './insights.js',
+  './study2.js',
+  './compare.js',
+  './sync.js',
   './icons/icon-32.png',
   './icons/icon-180.png',
   './icons/icon-192.png',

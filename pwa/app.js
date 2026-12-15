@@ -1,7 +1,7 @@
 /* ChengGrind · 本地离线刷题 App
  * 答题逻辑：单选/判断点选即判；多选/简答手动提交；本题重练/整库重练当场生效。
  */
-const APP_VER = '2.6.3';
+const APP_VER = '2.7.1';
 const LS_KEY = 'chenggrind_state_v1';
 const LEGACY_KEYS = ['shiroha_new_state_v1'];
 const LS_BANKS = 'chenggrind_banks_v1';
@@ -55,7 +55,7 @@ let state = {
   practiceLastMode: {}, // 只记录手动进入的普通练习
   favorites: {},        // {qid:true}
   today: {date:'', count:0},
-  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', sound: true, combo: true, confidence: true, hesitation: true, wrongOut: 2, negHl: true, chatEmoji: false, ai: {base:'', key:'', model:''}, theme: 'dark', themeHue: 220, customThemeHue: false, qColor: 'default', optColor: 'default'},
+  settings: {autoNext: true, swipe: true, qSize: 'standard', optSize: 'standard', compact: false, examCount: '20', examOrder: 'shuffle', vibrate: true, vibrateLevel: 'mid', sound: true, combo: true, confidence: true, hesitation: true, wrongOut: 2, negHl: true, chatEmoji: false, ai: {base:'', key:'', model:''}, theme: 'dark', themeHue: 220, customThemeHue: false, qColor: 'default', optColor: 'default', masteryOn: true, reviveOn: true, settleOn: true, sprintOn: true, diagOn: true, pairsOn: true, blind: false, reviveDays: 7},
   stats: {}, notes:{}, journal:{}, plans:{},
   review: {}, reviewLast: {},   // 错题/到期/专项复习的作答记录与上次位置（按 题库::复习类型 存，退出不丢）
   chats: [],
@@ -129,6 +129,7 @@ function randomAnswerCount(runs) {
   return Object.values(objectMap(runs)).reduce((n, run) => n + Object.keys(objectMap(run && run.answers)).length, 0);
 }
 function wrongList(bid) {
+  if (window.Study2) return Study2.wrongIds(bid);
   const b = state.banks.find(x => x.id === bid); const a = state.answers[bid] || {};
   return (b ? b.questions : []).filter(q => a[q.id] && !a[q.id].correct && !a[q.id].cleared).map(q => q.id);
 }
@@ -179,7 +180,7 @@ function saveNow() {
       favorites: state.favorites,
       today: state.today,
       settings: state.settings,
-      stats: state.stats, notes:state.notes, journal:state.journal, plans:state.plans,
+      stats: state.stats, notes:state.notes, journal:state.journal, plans:state.plans, miss: state.miss || {},
       review: state.review || {}, reviewLast: state.reviewLast || {},
       recent: (state.recent || []).slice(-60),
       activeChatId: state.activeChatId || '',
@@ -245,7 +246,7 @@ function backupObject() {
       activeBankId: state.activeBankId, answers: state.answers, progress: state.progress,
       randomRuns: state.randomRuns, orderedRuns: state.orderedRuns, practiceLastMode: state.practiceLastMode,
       favorites: state.favorites, today: state.today, settings: settingsForExport(),
-      stats: state.stats, notes:state.notes, journal:state.journal, plans:state.plans, recent: state.recent, chats: state.chats, activeChatId: state.activeChatId,
+      stats: state.stats, notes:state.notes, journal:state.journal, plans:state.plans, miss: state.miss || {}, recent: state.recent, chats: state.chats, activeChatId: state.activeChatId,
       review: state.review || {}, reviewLast: state.reviewLast || {}
     }
   };
@@ -318,7 +319,7 @@ function restoreFromText(txt) {
       const prevAI = state.settings?.ai;
       state.banks = banks.map(normalizeBank);
       session=null;['notes','journal','plans','review','reviewLast','randomRuns','orderedRuns','practiceLastMode'].forEach(k=>{state[k]=data[k]||{}});
-      ['activeBankId','answers','progress','favorites','today','settings','stats','recent','chats','activeChatId'].forEach(k => {
+      ['activeBankId','answers','progress','favorites','today','settings','stats','recent','chats','activeChatId','miss'].forEach(k => {
         if (data[k] !== undefined) state[k] = data[k];
       });
       if (!state.banks.some(b => b.id === state.activeBankId)) state.activeBankId = state.banks[0].id;
@@ -555,6 +556,7 @@ function go(tab, returning = false) {
   $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === tab || (tab === 'practice' && t.dataset.tab === 'setup')));
   if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
   if (tab === 'home') renderHome();
+  if (tab === 'me') Study2.refresh();
   if (tab === 'setup') renderSetup();
   if (tab === 'stats') renderStats();
   if (tab === 'chat') renderChat();
@@ -570,6 +572,7 @@ function leavePractice() {
 
 /* ---------- 返回键：先关弹层 → 回上一级 → 双击退出 ---------- */
 const SHEET_CLOSERS = {
+  'study2-sheet': () => Study2.closeSheet(),
   'confirm-sheet': () => closeConfirm(false),
   'rename-sheet': () => closeRename(false),
   'qedit-sheet': () => { qeditTarget = null; $('#qedit-sheet').classList.add('hidden'); },
@@ -764,7 +767,7 @@ function renderHome() {
   $('#home-today').textContent = `${state.today.count || 0} 题`;
   const dueN = dueList(b.id).length;
   $('#home-wrong').textContent = `${dueN} 题`;
-  $('#tile-wrong').textContent = wrong;
+  $('#tile-wrong').textContent = (window.Study2 ? Study2.wrongInfo(b.id).total : wrong);
   $('#tile-fav').textContent = Object.keys(state.favorites).length;
   $('#tile-banks').textContent = state.banks.length;
   $('#tile-done').textContent = done;
@@ -981,6 +984,10 @@ function submitExam() {
     a[id] = {sel: sel, text: '', correct: ok, ts: Date.now()};
     recordStat(session.bankId, id, ok);
     const st=state.stats[b.id][id];srsUpdate(st,ok);st.streakOk=ok?(st.streakOk||0)+1:0;
+    st.h = Array.isArray(st.h) ? st.h : [];
+    st.h.push([Date.now(), ok ? 1 : 0, Math.round(examMs / 1000), '']);
+    if (st.h.length > 12) st.h.splice(0, st.h.length - 12);
+    if (window.Study2) Study2.mark(b.id, id, ok, '考试');
     Insights.record(q,ok,examMs,st.n===1);
   });
   state.today.count = (state.today.count || 0) + (right + wrong);
@@ -993,6 +1000,7 @@ function submitExam() {
   $('#exam-sheet').classList.remove('hidden');
   renderPractice();
   renderHome();
+  if (window.Study2) { Study2.refresh(); if (Study2.feat('settleOn')) setTimeout(() => Study2.showSettle(session), 700); }
 }
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -1090,6 +1098,10 @@ function renderPractice() {
   $('#q-stat').textContent = stAll && stAll.n
     ? `历史正确率 ${Math.round(stAll.ok / stAll.n * 100)}% · 做过 ${stAll.n} 次`
     : '历史：没做过';
+  $('#btn-cmp').classList.toggle('hidden', !Study2.feat('pairsOn') || (isExam && !session.examSubmitted));
+  const statEl = $('#q-stat');
+  if (statEl) { statEl.style.cursor = 'pointer'; statEl.onclick = () => { if (window.Study2) Study2.showProfile(q.id); else toast('当前版本不支持单题档案'); }; }
+  if (window.Compare && Compare.render) { try { Compare.render(q, ans); } catch (e) { console.log('compare', e); } }
   const wrongTimes = stAll ? (stAll.n - stAll.ok) : 0;
   const warn = $('#q-warn');
   if (warn) {
@@ -1285,7 +1297,7 @@ function vibLevel() {
 function recordStat(bid, qid, ok) {
   state.stats[bid] = state.stats[bid] || {};
   const st = state.stats[bid][qid] || {n: 0, ok: 0};
-  if(!st.n)st.firstDay=todayStr();
+  if(!st.n){st.firstDay=todayStr();st.firstOk=ok?1:0;st.firstTs=Date.now();}
   if(!ok){st.toughRun=0;st.mastered=false;}
   else if(session?.tough){st.toughRun=(st.toughRun||0)+1;if(st.toughRun>=3)st.mastered=true;}
   st.n += 1;
@@ -1313,19 +1325,28 @@ function judge(q, sel, text, forced) {
   recordStat(bid, q.id, correct);
   const st = state.stats[bid][q.id];
   a[q.id].logged=true;Insights.record(q,correct,spent,st.n===1);
+  // 逐次明细：单题成长档案用，最多留 12 次，控制存档体积
+  st.h = Array.isArray(st.h) ? st.h : [];
+  st.h.push([Date.now(), correct ? 1 : 0, Math.round(spent / 1000), session.confSel || '']);
+  if (st.h.length > 12) st.h.splice(0, st.h.length - 12);
   if (spent) { st.ms = (st.ms || 0) + spent; st.tn = (st.tn || 0) + 1; }
+  a[q.id].spent = spent;
   srsUpdate(st, correct);
-  // 随机答题仍计入累计学习统计，但不移出顺序练习的错题，不改其连对计数。
-  if (session.mode !== 'random') {
+  // 错题总账：任何模式（顺序/随机/考试/复习）答错都进同一本账
+  const ledger = window.Study2;
+  if (ledger) {
+    ledger.mark(bid, q.id, correct, session.mode === 'random' ? '随机' : session.mode === 'exam' ? '考试' : (session.title || '顺序'));
     const outN = Number(state.settings.wrongOut || 0);
-    st.streakOk = correct ? (st.streakOk || 0) + 1 : 0;
-    const wrong = state.answers[bid]?.[q.id];
-    if (correct && outN > 0 && st.streakOk >= outN && wrong && !wrong.correct && !wrong.cleared) {
-      wrong.cleared = true;
+    if (session.mode !== 'random') st.streakOk = correct ? (st.streakOk || 0) + 1 : 0;
+    if (correct && outN > 0 && st.streakOk >= outN) {
+      const info = ledger.wrongInfo(bid);
+      ledger.clear(bid, q.id);
       st.streakOk = 0;
       st.clearedAt = Date.now();
-      toast(`已移出错题本 · 连对 ${outN} 次`);
+      if (state.answers[bid] && state.answers[bid][q.id]) state.answers[bid][q.id].cleared = true;
+      toast(`已移出错题本 · 连对 ${outN} 次 · ${Number(state.settings.reviveDays || 7)} 天后抽查`);
     }
+    ledger.onJudge(q, correct, spent, session);
   }
 
   const conf = session.confSel || '';
@@ -1872,7 +1893,8 @@ function openChatHistory() {
 
 /* ---------- 事件绑定 ---------- */
 function bindUI() {
-  $$('[data-web-back]').forEach(button => { button.onclick = window.__onBack; });
+  bindStudy2();
+  $$('[data-web-back]').forEach(button => { button.onclick = () => window.__onBack(); });
   const modalBack = $('#web-modal-back');
   const updateModalBack = () => { modalBack.hidden = !topSheet(); };
   new MutationObserver(updateModalBack).observe(document.body, {subtree:true, attributes:true, attributeFilter:['class']});
@@ -1884,7 +1906,6 @@ function bindUI() {
     else go(tab);
   });
   const rs = $('#me-restore-prev'); if (rs) rs.onclick = restorePrev;
-  const g1 = $('#me-guide'); if (g1) g1.onclick = () => go('guide');
   const g2 = $('#btn-open-guide'); if (g2) g2.onclick = () => go('guide');
   const g3 = $('#btn-guide-back'); if (g3) g3.onclick = window.__onBack;
   const g5 = $('#btn-copy-ai-prompt');
@@ -1954,7 +1975,7 @@ function bindUI() {
     const g = el.dataset.go;
     if (g === 'wrong') { go('setup'); setup.start = 'resume'; startWrongReview(); }
     else if (g === 'fav') { openFavSheet(); }
-    else if (g === 'banks') { go('setup'); }
+    else if (g === 'banks') { openBankSheet(); }
     else if (g === 'stats') go('stats');
     else go('home');
   });
@@ -2157,6 +2178,15 @@ function bindUI() {
     toast('每日目标：' + state.settings.dailyGoal + ' 题');
   });
   const sRight = $('#short-right'), sWrong = $('#short-wrong');
+  const cmpBtn = $('#btn-cmp');
+  if (cmpBtn) cmpBtn.onclick = () => {
+    const q = curQ(); if (!q) return;
+    if (window.Compare) {
+      const ans = sessionAnswers()[q.id];
+      if (!ans) { toast('先作答，再看易混题对比'); return; }
+      Compare.open(q);
+    } else toast('对比模块没加载');
+  };
   if (sRight) sRight.onclick = () => submitShort(true);
   if (sWrong) sWrong.onclick = () => submitShort(false);
   const bkBtn = $('#me-backup');
@@ -2212,7 +2242,6 @@ function bindUI() {
   };
   $('#setup-bank') .onclick = openBankSheet;
   $('#btn-bank-switch').onclick = openBankSheet;
-  const meBanks = $('#me-banks'); if (meBanks) meBanks.onclick = openBankSheet;
   $('#btn-close-bank').onclick = () => $('#bank-sheet').classList.add('hidden');
   $('#btn-del-bank').onclick = () => {
     const b = bank();
@@ -2302,10 +2331,6 @@ function bindUI() {
       Store.flushAsync().catch(() => {}).then(() => location.reload());
     });
   };
-  const meRename = $('#me-rename-bank');
-  if (meRename) meRename.onclick = () => {
-    const b = bank(); if (b) askRename(b);
-  };
   $('#rename-no').onclick = () => closeRename(false);
   $('#rename-yes').onclick = () => closeRename(true);
   const renameInput = $('#rename-input');
@@ -2313,13 +2338,6 @@ function bindUI() {
     if (e.key === 'Enter') { e.preventDefault(); closeRename(true); }
     if (e.key === 'Escape') { e.preventDefault(); closeRename(false); }
   });
-  const meDel = $('#me-delete-bank');
-  if (meDel) meDel.onclick = () => {
-    const b = bank(); if (!b) return;
-    askConfirm(`删除题库「${b.name}」（${b.questions.length} 题）？删掉后题目和记录都没了，需要的话重新导入即可。`, () => {
-      deleteBank(b.id);
-    });
-  };
   $('#me-clear-one').onclick = () => {
     const b = bank(); if (!b) return;
     askConfirm(`清除「${b.name}」的顺序和随机练习记录及续刷位置？（题库保留）`, () => {
@@ -2886,6 +2904,9 @@ function renderMeSummaries() {
   set('look', `${THEME_NAME[state.settings.theme || 'dark'] || '深色'} · ${state.settings.qPx||QSIZE_NAME[state.settings.qSize] || '标准'}字号`);
   set('ai', aiReady() ? '已配置 · ' + (state.settings.ai || {}).model : '未配置');
   set('tools', `${(state.banks || []).length} 个题库`);
+  const b2 = state.banks.find(x => x.id === state.activeBankId);
+  const wi = b2 && window.Study2 ? Study2.wrongInfo(b2.id) : {reviveReady: 0, total: 0};
+  set('boost', [Study2.feat('masteryOn') && b2 ? '掌握 '+Study2.masteryRate(b2.id)+'%' : '', '错题 '+wi.total, Study2.feat('reviveOn') && wi.reviveReady ? '待抽查 '+wi.reviveReady : ''].filter(Boolean).join(' · '));
   set('about', 'v' + APP_VER + ' · GitHub');
 }
 
@@ -3610,7 +3631,19 @@ function relTime(ts) {
   return dayStrFromTs(ts).slice(5);
 }
 
-function renderAll() { renderHome(); renderSetup(); renderHabits(); renderStudy(); renderAI(); renderMeSummaries(); }
+function pushWidget() {
+  try {
+    if (!window.NativeUI || !window.NativeUI.widget) return;
+    const b = bank();
+    const due = b ? dueList(b.id).length : 0;
+    window.NativeUI.widget(todayStr(), Math.round(state.today.count || 0), Math.round(state.settings.dailyGoal || 50), Math.round(due));
+  } catch (e) { console.log('widget', e); }
+}
+try { window.pushWidget = pushWidget; } catch (e) {}
+window.__widgetRoute = function (r) {
+  try { if (r === 'due') { startDueReview(); return 'ok'; } go('home'); return 'ok'; } catch (e) { return 'err'; }
+};
+function renderAll() { renderHome(); renderSetup(); renderHabits(); renderStudy(); renderAI(); renderMeSummaries(); if (window.Study2) Study2.refresh(); pushWidget(); }
 
 /** 23 点后第一次打开，弹一句 */
 function maybeNight() {

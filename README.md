@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84)]()
 
-### [🌐 网页体验版](https://idyllic-sorbet-f75b83.netlify.app/)
+### [🌐 网页体验版](https://funny-melba-612671.netlify.app/)
 
 网页版目前为 v2.6.3，供 iOS 非越狱用户使用。安卓用户尽量直接 [下载我打包好的 APK](https://github.com/kczzck/ChengGrind/releases/latest)。
 

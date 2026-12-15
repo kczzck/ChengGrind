@@ -26,9 +26,9 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
 <link rel="mask-icon" href="icons/icon-maskable-512.png" color="#5b8cff">
-<link rel="stylesheet" href="styles.css?v=263">
-<link rel="stylesheet" href="study.css?v=263">
-<link rel="stylesheet" href="pwa.css?v=263">
+<link rel="stylesheet" href="styles.css?v=271">
+<link rel="stylesheet" href="study.css?v=271">
+<link rel="stylesheet" href="pwa.css?v=271">
 </head>
 <body>
 <button type="button" id="web-modal-back" class="pill ghost-pill web-back" data-web-back hidden aria-label="关闭当前弹层">← 返回</button>
@@ -90,7 +90,7 @@
     <div class="card study-hub">
       <button id="pl-home"><b id="pl-title">考试倒计时</b><span id="pl-task"></span><b>›</b></button>
       <div class="study-links">
-<button id="pl-cal"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2"/></svg><span>学习日历</span></button><button id="pl-report"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V9"/></svg><span>学习报告</span></button><button id="pl-notes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg><span>刷题笔记</span></button><button id="pl-challenge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5v5c0 4-6 7-9 8-3-1-9-4-9-8V8zM12 8v5m0 3v.2"/></svg><span id="pl-hard">顽固错题</span></button></div></div>
+<button id="pl-cal"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2"/></svg><span>学习日历</span></button><button id="pl-report"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V9"/></svg><span>学习报告</span></button><button id="pl-notes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg><span>刷题笔记</span></button><button id="pl-challenge"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5v5c0 4-6 7-9 8-3-1-9-4-9-8V8zM12 8v5m0 3v.2"/></svg><span id="pl-hard">顽固错题</span></button><button id="pl-sprint"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l7-3 9-13-8 2-6 8-2 6z"/><path d="M11 17l1 3"/></svg><span>考前冲刺</span></button><button id="pl-mastery"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/></svg><span>掌握度<span id="s2-mastery-rate" class="s2-tiny"></span></span></button></div></div>
     <div class="grid2">
       <button class="tile" data-go="wrong"><div class="tile-num" id="tile-wrong">0</div><div class="tile-label">错题本</div><div class="muted small">复习错题</div></button>
       <button class="tile" data-go="fav"><div class="tile-num" id="tile-fav">0</div><div class="tile-label">收藏夹</div><div class="muted small">查看收藏</div></button>
@@ -223,6 +223,7 @@
         </div>
         <div class="q-tools"><button class="mini-link" id="focus-btn">专注</button>
           <button class="icon-btn" id="btn-fav" title="收藏">☆</button>
+          <button class="icon-btn" id="btn-cmp" title="易混题对比">⇄</button>
           <button class="icon-btn" id="btn-sheet" title="答题卡">≡</button>
           <button class="icon-btn" id="btn-skip" title="斩题">斩</button>
         </div>
@@ -428,7 +429,7 @@ D. 2(C0-C0)
       <h3 class="section-title">七、导入之后</h3>
       <p class="muted small">
         成功会提示「新增「xxx」1000 题」并自动切换过去。<br>
-        题库在「我的 → 题库管理」里切换或删除。<br>
+        题库在「首页 → 题库管理」里切换或删除。<br>
         所有数据只存在本机，不上传服务器。
       </p>
     </div>
@@ -552,6 +553,31 @@ D. 2(C0-C0)
       </div>
     </div>
 
+
+    <div class="card coll" data-card="boost">
+      <button class="coll-head" data-coll="boost"><span class="coll-title">学习增强</span><span class="coll-sum"></span><i class="chev">▾</i></button>
+      <div class="chip-grid c2">
+        <button class="chip" data-feat="masteryOn">掌握度系统</button>
+        <button class="chip" data-feat="reviveOn">错题复活抽查</button>
+        <button class="chip" data-feat="settleOn">练习结算页</button>
+        <button class="chip" data-feat="sprintOn">考前冲刺</button>
+        <button class="chip" data-feat="pairsOn">相似题对比</button>
+        <button class="chip" data-feat="blind">先隐藏选项</button>
+      </div>
+      <div class="muted small sub-title" id="revive-caption">复活抽查间隔</div>
+      <div class="chip-grid c4" id="revive-days-row">
+        <button class="chip" data-s2days="3">3 天</button>
+        <button class="chip" data-s2days="7">7 天</button>
+        <button class="chip" data-s2days="15">15 天</button>
+        <button class="chip" data-s2days="30">30 天</button>
+      </div>
+      <button class="row-item" id="s2-mastery"><span>知识掌握度</span><em>分布 / 薄弱题</em></button>
+      <button class="row-item" id="s2-sprint"><span>考前冲刺</span><em>按剩余天数配题</em></button>
+      <button class="row-item" id="s2-revive-run"><span>开始复活抽查</span><em id="s2-revive-n"></em></button>
+      <button class="row-item" id="s2-diag"><span>AI 学习诊断</span><em>本周问题与建议</em></button>
+      <button class="row-item" id="me-sync"><span>多设备进度同步</span><em>WebDAV / 文件</em></button>
+      <p class="small muted">掌握度综合正确率、最近表现、首次作答与复习间隔；错题连对移出后按上面天数抽查一次，答错自动重新入本。</p>
+    </div>
     <div class="card coll" data-card="data">
       <button class="coll-head" data-coll="data"><span class="coll-title">学习数据</span><span class="coll-sum"></span><i class="chev">▾</i></button>
       <div class="muted small" id="study-time">平均每题 —</div>
@@ -629,12 +655,8 @@ D. 2(C0-C0)
       <button class="row-item" id="me-restore-file"><span>从备份恢复</span><em>选 .json 文件</em></button>
       <input type="file" id="restore-file" accept=".json,application/json" hidden>
       <button class="row-item" id="me-clear-one"><span>清除本库作答记录</span><em>题目保留</em></button>
-      <button class="row-item" id="me-rename-bank"><span>重命名当前题库</span><em>改个好认的名字</em></button>
-      <button class="row-item" id="me-delete-bank"><span>删除当前题库</span><em>连题目一起删</em></button>
       <button class="row-item" id="me-export"><span>导出题库</span><em>JSON 备份</em></button>
       <button class="row-item" id="me-restore-prev"><span>恢复上次记录</span><em>误清空时用</em></button>
-      <button class="row-item" id="me-guide"><span>导入格式说明</span><em>JSON 怎么写</em></button>
-      <button class="row-item" id="me-banks"><span>题库管理</span><em>切换 / 查看</em></button>
       <button class="row-item" id="me-fix"><span>补全解析（AI）</span><em>批量补解析</em></button>
       <button class="row-item" id="me-wipe"><span>清空全部数据</span><em>含题库，谨慎</em></button>
     </div>
@@ -987,11 +1009,15 @@ D. 2(C0-C0)
 <div class="sheet hidden study-modal" id="memo-sheet"><div class="sheet-card"></div></div>
 <div class="sheet hidden study-modal" id="plan-sheet"><div class="sheet-card"></div></div>
 <div class="sheet hidden study-modal" id="insights-sheet"><div class="sheet-card"></div></div>
-<script src="plan.js?v=262"></script>
-<script src="reading.js?v=251"></script>
-<script src="memo.js?v=251"></script>
-<script src="insights.js?v=251"></script>
-<script src="pwa-bridge.js?v=263"></script>
-<script src="app.js?v=263"></script>
+<div class="sheet hidden study-modal" id="study2-sheet"><div class="sheet-card"></div></div>
+<script src="plan.js?v=271"></script>
+<script src="reading.js?v=271"></script>
+<script src="memo.js?v=271"></script>
+<script src="insights.js?v=271"></script>
+<script src="study2.js?v=271"></script>
+<script src="compare.js?v=271"></script>
+<script src="sync.js?v=271"></script>
+<script src="pwa-bridge.js?v=271"></script>
+<script src="app.js?v=271"></script>
 </body>
 </html>
